@@ -12,7 +12,7 @@ import * as path from "path";
 
 const TWINS: Record<string, string> = {
   "dcrs-content-plan.js": "dc234c91ce41e1593b740448edeab64e049c1c5e45f42aa54fdb578b5cbbf07f",
-  "dcrs-content-apply.js": "e7f7357d611e8b453e4bce40f4e5e00eb6c350611208b21276ef70cc1f924810",
+  "dcrs-content-apply.js": "2cf580deb2dda39c66dfc482dc2438f648365816431e5aa9ac0560af8d294f7d",
   "dcrs-content-cli.js": "8b49d6e9d2d66d7753811aad4377b532000c37f6b4d11959ec93825693301661",
 };
 // The plan's spec is a twin too: it runs the same plan against the same rules in each repo.

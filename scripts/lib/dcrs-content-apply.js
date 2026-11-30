@@ -171,8 +171,12 @@ function formatCurriculumName({ before, after, same }) {
   return `  curriculum name: renamed, ${before} characters before, ${after} after`;
 }
 
-/** Runs `plan`. Returns `{ tables: { table: {inserted, updated, unchanged, hidden} } }`; rolls back and throws on any failure. */
-async function applyPlan(conn, plan) {
+/**
+ * Runs `plan`. Returns `{ tables: { table: {inserted, updated, unchanged, hidden} } }`; rolls back and throws on any failure.
+ * `beforeCommit(conn)`, when given, runs inside the transaction after the plan is written and checked and just before the commit,
+ * on the same connection (it sees the plan's own writes); if it throws, everything the run wrote is rolled back.
+ */
+async function applyPlan(conn, plan, { beforeCommit } = {}) {
   const tables = {};
   const count = (table) => (tables[table] ??= blank());
   await conn.beginTransaction();
@@ -200,6 +204,7 @@ async function applyPlan(conn, plan) {
       }
     }
     await verifyPlan(conn, plan);
+    if (beforeCommit) await beforeCommit(conn);
     await conn.commit();
   } catch (err) {
     await conn.rollback();
