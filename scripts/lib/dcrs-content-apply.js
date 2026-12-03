@@ -58,9 +58,9 @@ async function organisationLanguage(conn, plan, lock) {
  */
 async function readExisting(conn, content, ID, placeholders = []) {
   const slots = slotsOf(ID, content.module.number);
-  // The programme's two rows as they are now (null when absent): the plan keeps their name and description unless they are still the seed's placeholder.
-  const [curriculumRows] = await conn.execute("SELECT curriculumname, curriculumdescription FROM curriculums WHERE curriculumid = ?", [ID.curriculum]);
-  const [gradeRows] = await conn.execute("SELECT gradename, gradedescription FROM grades WHERE gradeid = ?", [ID.grade]);
+  // The programme's two rows as they are now (null when absent): the plan keeps their name and description unless they are still the seed's placeholder, and says (in a notice) when one is switched off or deleted.
+  const [curriculumRows] = await conn.execute("SELECT curriculumname, curriculumdescription, curriculumstatus, isdeleted FROM curriculums WHERE curriculumid = ?", [ID.curriculum]);
+  const [gradeRows] = await conn.execute("SELECT gradename, gradedescription, gradestatus, isdeleted FROM grades WHERE gradeid = ?", [ID.grade]);
   // The stored Khmer name of each (null when there is no row, undefined when the translations table is missing): the plan says, and does not apply, a Khmer name that differs.
   const khmerName = async (tablename, rowid, field) => {
     let rows;
@@ -80,9 +80,9 @@ async function readExisting(conn, content, ID, placeholders = []) {
   const curriculum =
     curriculumRows.length === 0
       ? null
-      : { curriculumname: curriculumRows[0].curriculumname, curriculumdescription: curriculumRows[0].curriculumdescription, km: await khmerName("curriculums", ID.curriculum, "curriculumname") };
+      : { curriculumname: curriculumRows[0].curriculumname, curriculumdescription: curriculumRows[0].curriculumdescription, curriculumstatus: curriculumRows[0].curriculumstatus, isdeleted: curriculumRows[0].isdeleted, km: await khmerName("curriculums", ID.curriculum, "curriculumname") };
   const grade =
-    gradeRows.length === 0 ? null : { gradename: gradeRows[0].gradename, gradedescription: gradeRows[0].gradedescription, km: await khmerName("grades", ID.grade, "gradename") };
+    gradeRows.length === 0 ? null : { gradename: gradeRows[0].gradename, gradedescription: gradeRows[0].gradedescription, gradestatus: gradeRows[0].gradestatus, isdeleted: gradeRows[0].isdeleted, km: await khmerName("grades", ID.grade, "gradename") };
   // `levelquizrows`: the level's active level-quiz questions (the same "active" the student API reports as level_has_quiz); its quiz_points count only when there is one.
   const [levels] = await conn.execute(
     "SELECT l.levelid, l.levelstatus, l.isdeleted, l.points, l.quiz_points, " +

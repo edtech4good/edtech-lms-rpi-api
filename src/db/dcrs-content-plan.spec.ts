@@ -241,7 +241,9 @@ describe("planning a content file", () => {
       expect(row(table).update).toContain(column);
     }
     expect(row("grades").values).toMatchObject({ gradeid: ID.grade, curriculumid: ID.curriculum, gradename: "en programme", gradestatus: 1, isdeleted: 0 });
-    expect(row("grades").update).toEqual(["gradename", "gradedescription", "gradestatus", "isdeleted", "points"]);
+    // a row's switches are never in the update list: a new row is inserted with them, an existing one keeps its own
+    expect(row("grades").update).toEqual(["gradename", "gradedescription", "points"]);
+    expect(row("curriculums").update).toEqual(["curriculumname", "curriculumdescription"]);
     expect(forRow(p, "grades", ID.grade).map((v) => [v.field, v.text])).toEqual([["gradename", km("programme")]]);
     // the grade comes after its curriculum and before the level that hangs from it
     const order = p.steps.map((s: Json) => s.table);
@@ -1153,17 +1155,17 @@ const fakeConn = (opts: { ignoreUpdates?: boolean; failOnTable?: string; noTrans
         const rows = Object.values(store[joined[1]] ?? {}).filter((j: Json) => Number(j[status]) === 1 && (params as string[]).includes(j.questionid));
         return [[...new Set(rows.map((j: Json) => j.questionid))].map((questionid) => ({ questionid })) as unknown as Json, undefined];
       }
-      if (/^SELECT curriculumname, curriculumdescription FROM curriculums WHERE curriculumid = \?$/.test(sql)) {
+      if (/^SELECT curriculumname, curriculumdescription, curriculumstatus, isdeleted FROM curriculums WHERE curriculumid = \?$/.test(sql)) {
         const row = store.curriculums?.[params[0] as string];
-        return [(row ? [{ curriculumname: row.curriculumname, curriculumdescription: row.curriculumdescription }] : []) as unknown as Json, undefined];
+        return [(row ? [{ curriculumname: row.curriculumname, curriculumdescription: row.curriculumdescription, curriculumstatus: row.curriculumstatus, isdeleted: row.isdeleted }] : []) as unknown as Json, undefined];
       }
       if (/^SELECT `text` FROM `contenttranslations` WHERE `tablename` = \? AND `rowid` = \? AND `field` = \? AND `subkey` = \? AND `language` = \?$/.test(sql)) {
         const row = store.contenttranslations?.[(params as string[]).join("|")];
         return [(row ? [{ text: row.text }] : []) as unknown as Json, undefined];
       }
-      if (/^SELECT gradename, gradedescription FROM grades WHERE gradeid = \?$/.test(sql)) {
+      if (/^SELECT gradename, gradedescription, gradestatus, isdeleted FROM grades WHERE gradeid = \?$/.test(sql)) {
         const row = store.grades?.[params[0] as string];
-        return [(row ? [{ gradename: row.gradename, gradedescription: row.gradedescription }] : []) as unknown as Json, undefined];
+        return [(row ? [{ gradename: row.gradename, gradedescription: row.gradedescription, gradestatus: row.gradestatus, isdeleted: row.isdeleted }] : []) as unknown as Json, undefined];
       }
       if (/^SELECT curriculumname FROM curriculums WHERE curriculumid = \?$/.test(sql)) {
         const row = store.curriculums?.[params[0] as string];
@@ -2886,12 +2888,13 @@ describe("an existing curriculum and grade keep the name and the description an 
   const planFor = async (fake: Json, content: Json, opts: Json = {}) =>
     planContent(content, ID, { organisationid: ORG, now: NOW, ...opts, existing: await readExisting(fake.conn, content, ID, PLACEHOLDER_QUESTIONS) });
   const step = (p: Json, table: string) => p.steps.find((s: Json) => s.kind === "upsert" && s.table === table);
+  const SWITCH_NOTICE = /is (switched off|deleted) in the database/;
 
-  it("reads the two rows (name and description) before anything is written", async () => {
+  it("reads the two rows (name, description and switches) before anything is written", async () => {
     const fake = await edited();
     const existing = await readExisting(fake.conn, sample(), ID, PLACEHOLDER_QUESTIONS);
-    expect(existing.curriculum).toEqual({ curriculumname: "en edited curriculum", curriculumdescription: "en edited curriculum text", km: km("edited curriculum") });
-    expect(existing.grade).toEqual({ gradename: "en edited grade", gradedescription: "en edited grade text", km: km("edited grade") });
+    expect(existing.curriculum).toEqual({ curriculumname: "en edited curriculum", curriculumdescription: "en edited curriculum text", curriculumstatus: 1, isdeleted: 0, km: km("edited curriculum") });
+    expect(existing.grade).toEqual({ gradename: "en edited grade", gradedescription: "en edited grade text", gradestatus: 1, isdeleted: 0, km: km("edited grade") });
     delete fake.store.curriculums;
     delete fake.store.grades;
     const bare = await readExisting(fake.conn, sample(), ID, PLACEHOLDER_QUESTIONS);
@@ -2908,8 +2911,15 @@ describe("an existing curriculum and grade keep the name and the description an 
     delete fake.store.grades;
     const p = await planFor(fake, sample());
     expect(p.names).toEqual({ curriculum: true, grade: true });
-    expect(step(p, "curriculums").update).toEqual(["curriculumname", "curriculumdescription", "curriculumstatus", "isdeleted"]);
-    expect(step(p, "grades").update).toEqual(["gradename", "gradedescription", "gradestatus", "isdeleted", "points"]);
+    expect(step(p, "curriculums").update).toEqual(["curriculumname", "curriculumdescription"]);
+    expect(step(p, "grades").update).toEqual(["gradename", "gradedescription", "points"]);
+    // a new row is inserted switched on and not deleted
+    expect(step(p, "curriculums").values).toMatchObject({ curriculumstatus: 1, isdeleted: 0 });
+    expect(step(p, "grades").values).toMatchObject({ gradestatus: 1, isdeleted: 0 });
+    await applyPlan(fake.conn, p);
+    expect(fake.store.curriculums[ID.curriculum]).toMatchObject({ curriculumstatus: 1, isdeleted: 0 });
+    expect(fake.store.grades[ID.grade]).toMatchObject({ gradestatus: 1, isdeleted: 0 });
+    expect(p.notices.filter((n: string) => SWITCH_NOTICE.test(n))).toEqual([]);
     expect(translations(p).filter((v) => v.tablename === "curriculums" || v.tablename === "grades")).toHaveLength(2);
     // a dry run, which reads no database, plans the same
     const dry = planContent(sample(), ID, { organisationid: ORG, now: NOW });
@@ -2965,23 +2975,112 @@ describe("an existing curriculum and grade keep the name and the description an 
     fake.store.grades[ID.grade].gradename = "en edited grade"; // description still the placeholder
     const p = await planFor(fake, sample({ programme: bi("file programme") }));
     expect(p.names).toEqual({ curriculum: true, grade: false });
-    expect(step(p, "curriculums").update).toEqual(["curriculumname", "curriculumstatus", "isdeleted"]);
-    expect(step(p, "grades").update).toEqual(["gradedescription", "gradestatus", "isdeleted", "points"]);
+    expect(step(p, "curriculums").update).toEqual(["curriculumname"]);
+    expect(step(p, "grades").update).toEqual(["gradedescription", "points"]);
     await applyPlan(fake.conn, p);
     expect(fake.store.curriculums[ID.curriculum]).toMatchObject({ curriculumname: "en file programme", curriculumdescription: "en edited curriculum text" });
     expect(fake.store.grades[ID.grade]).toMatchObject({ gradename: "en edited grade", gradedescription: "" });
   });
 
-  it("still recomputes the grade's points, and a module 1 run still writes both rows' status and isdeleted", async () => {
+  it("still recomputes the grade's points, and writes neither row's status nor isdeleted", async () => {
     const fake = await edited();
     Object.assign(fake.store.curriculums[ID.curriculum], { curriculumstatus: 0, isdeleted: 1 });
     Object.assign(fake.store.grades[ID.grade], { gradestatus: 0, isdeleted: 1, points: 5 });
     const p = await planFor(fake, sample({ programme: bi("file programme") }));
-    expect(step(p, "curriculums").update).toEqual(["curriculumstatus", "isdeleted"]);
-    expect(step(p, "grades").update).toEqual(["gradestatus", "isdeleted", "points"]);
+    expect(step(p, "curriculums").update).toEqual([]);
+    expect(step(p, "grades").update).toEqual(["points"]);
     await applyPlan(fake.conn, p);
-    expect(fake.store.curriculums[ID.curriculum]).toMatchObject({ curriculumstatus: 1, isdeleted: 0 });
-    expect(fake.store.grades[ID.grade]).toMatchObject({ gradestatus: 1, isdeleted: 0, points: 100 });
+    expect(fake.store.curriculums[ID.curriculum]).toMatchObject({ curriculumstatus: 0, isdeleted: 1 });
+    expect(fake.store.grades[ID.grade]).toMatchObject({ gradestatus: 0, isdeleted: 1, points: 100 });
+  });
+
+  describe("a switched off or deleted curriculum or grade stays so", () => {
+    const SWITCHED_OFF = (what: string) => `the ${what} is switched off in the database and stays off; learners do not see this module until it is switched on in the admin`;
+    const DELETED = (what: string) => `the ${what} is deleted in the database and stays deleted; learners do not see this module until it is restored in the admin`;
+    const noticesOf = (p: Json) => p.notices.filter((n: string) => SWITCH_NOTICE.test(n));
+    const runs: [string, Json, Json][] = [
+      ["module 1", sample({ programme: bi("file programme") }), {}],
+      ["module 2", laterSample(2, { programme: bi("file programme") }), { levelSwitch: "live" }],
+    ];
+
+    it("is kept by module 1 and by module 2: the rows' switches are not written, the run says so and goes on, and the grade's points are still written", async () => {
+      for (const [, content, opts] of runs) {
+        const fake = await edited();
+        Object.assign(fake.store.curriculums[ID.curriculum], { curriculumstatus: 0 });
+        Object.assign(fake.store.grades[ID.grade], { gradestatus: 0, points: 5 });
+        // eslint-disable-next-line no-await-in-loop
+        const p = await planFor(fake, content, opts);
+        expect(step(p, "curriculums").update).not.toContain("curriculumstatus");
+        expect(step(p, "grades").update).not.toContain("gradestatus");
+        expect(noticesOf(p)).toEqual([SWITCHED_OFF("curriculum"), SWITCHED_OFF("grade")]);
+        // eslint-disable-next-line no-await-in-loop
+        await applyPlan(fake.conn, p); // the post-write check runs, and must not expect the rows to be on
+        expect(fake.store.curriculums[ID.curriculum].curriculumstatus).toBe(0);
+        expect(fake.store.grades[ID.grade].gradestatus).toBe(0);
+        expect(fake.store.grades[ID.grade].points).not.toBe(5);
+        // a second identical run reports no changes
+        const before = JSON.stringify(fake.store);
+        // eslint-disable-next-line no-await-in-loop
+        const again = await applyPlan(fake.conn, await planFor(fake, content, opts));
+        for (const c of Object.values(again.tables) as Json[]) expect(c).toMatchObject({ inserted: 0, updated: 0, hidden: 0 });
+        expect(JSON.stringify(fake.store)).toBe(before);
+      }
+    });
+
+    it("keeps a deleted row deleted, in module 1 and in module 2, and says so", async () => {
+      for (const [, content, opts] of runs) {
+        const fake = await edited();
+        Object.assign(fake.store.curriculums[ID.curriculum], { isdeleted: 1 });
+        // eslint-disable-next-line no-await-in-loop
+        let p = await planFor(fake, content, opts);
+        expect(noticesOf(p)).toEqual([DELETED("curriculum")]);
+        // eslint-disable-next-line no-await-in-loop
+        await applyPlan(fake.conn, p);
+        expect(fake.store.curriculums[ID.curriculum].isdeleted).toBe(1);
+        Object.assign(fake.store.curriculums[ID.curriculum], { isdeleted: 0 });
+        Object.assign(fake.store.grades[ID.grade], { isdeleted: 1 });
+        // eslint-disable-next-line no-await-in-loop
+        p = await planFor(fake, content, opts);
+        expect(noticesOf(p)).toEqual([DELETED("grade")]);
+        // eslint-disable-next-line no-await-in-loop
+        await applyPlan(fake.conn, p);
+        expect(fake.store.grades[ID.grade].isdeleted).toBe(1);
+        expect(fake.store.curriculums[ID.curriculum].isdeleted).toBe(0);
+      }
+    });
+
+    it("says both when a row is switched off and deleted, and reads the values a MySQL driver may return as text", async () => {
+      const fake = await edited();
+      Object.assign(fake.store.grades[ID.grade], { gradestatus: "0", isdeleted: "1" });
+      expect(noticesOf(await planFor(fake, sample()))).toEqual([SWITCHED_OFF("grade"), DELETED("grade")]);
+      Object.assign(fake.store.grades[ID.grade], { gradestatus: "1", isdeleted: "0" });
+      expect(noticesOf(await planFor(fake, sample()))).toEqual([]);
+    });
+
+    it("says nothing when both rows are on and not deleted, for the seed's placeholder rows and an edited database, and nothing on a dry run", async () => {
+      const fresh = fakeConn();
+      placeholderRows(fresh.store);
+      for (const fake of [fresh, await edited()]) {
+        for (const [, content, opts] of runs) {
+          // eslint-disable-next-line no-await-in-loop
+          expect(noticesOf(await planFor(fake, content, opts))).toEqual([]);
+        }
+      }
+      expect(noticesOf(planContent(sample(), ID, { organisationid: ORG, now: NOW }))).toEqual([]);
+    });
+
+    it("never puts the programme's text in a notice, and a row missing from the database is inserted switched on", async () => {
+      const fake = await edited();
+      Object.assign(fake.store.curriculums[ID.curriculum], { curriculumstatus: 0, isdeleted: 1 });
+      expect(noticesOf(await planFor(fake, sample({ programme: { en: "en programme", km: km("programme") } }))).join("\n")).not.toMatch(/edited|programme|[\u1780-\u17ff]/);
+      delete fake.store.curriculums;
+      delete fake.store.grades;
+      const p = await planFor(fake, sample());
+      expect(noticesOf(p)).toEqual([]);
+      await applyPlan(fake.conn, p);
+      expect(fake.store.curriculums[ID.curriculum]).toMatchObject({ curriculumstatus: 1, isdeleted: 0 });
+      expect(fake.store.grades[ID.grade]).toMatchObject({ gradestatus: 1, isdeleted: 0 });
+    });
   });
 
   it("says plainly that the file's name is not applied, by length only", async () => {
@@ -3097,8 +3196,8 @@ describe("what a kept row says about its Khmer name, blank values, and the seed'
       // eslint-disable-next-line no-await-in-loop
       const p = await planFor(fake, file());
       expect(p.names).toEqual({ curriculum: false, grade: false });
-      expect(p.steps.find((s: Json) => s.kind === "upsert" && s.table === "curriculums").update).toEqual(["curriculumstatus", "isdeleted"]);
-      expect(p.steps.find((s: Json) => s.kind === "upsert" && s.table === "grades").update).toEqual(["gradestatus", "isdeleted", "points"]);
+      expect(p.steps.find((s: Json) => s.kind === "upsert" && s.table === "curriculums").update).toEqual([]);
+      expect(p.steps.find((s: Json) => s.kind === "upsert" && s.table === "grades").update).toEqual(["points"]);
       // eslint-disable-next-line no-await-in-loop
       await applyPlan(fake.conn, p);
       expect(fake.store.curriculums[ID.curriculum]).toMatchObject({ curriculumname: blank, curriculumdescription: blank });

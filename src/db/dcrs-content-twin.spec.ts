@@ -11,13 +11,13 @@ import * as fs from "fs";
 import * as path from "path";
 
 const TWINS: Record<string, string> = {
-  "dcrs-content-plan.js": "150e11ffba1ed7f748ea641278a0fda34b1a313f0c51ab7d840732e89e750f54",
-  "dcrs-content-apply.js": "0157838c51d10527ac52ec28d4b35cdd141cd766dede0e85a2b037f4d5e140d2",
+  "dcrs-content-plan.js": "04fc8c00a472a0433ce6dfaadbf24bdf4aba1b17f26531aa7b9b5a982b5429f7",
+  "dcrs-content-apply.js": "c8490cfe80b57b0928cdb1af23bb46f4703f3364bac2855c0ee9a9d09e4772cd",
   "dcrs-content-cli.js": "8b49d6e9d2d66d7753811aad4377b532000c37f6b4d11959ec93825693301661",
 };
 // The plan's spec is a twin too: it runs the same plan against the same rules in each repo.
 const SPEC_TWINS: Record<string, string> = {
-  "dcrs-content-plan.spec.ts": "110dd1a55049bb1faaeabbf4d152bf9e259a65b0260e094944c9f052e2c72664",
+  "dcrs-content-plan.spec.ts": "f7288cf05f83027fd249c49d57592f5cf90b28fdad67113de99ee7149fba3cc9",
 };
 
 describe("the files shared with the other API", () => {
