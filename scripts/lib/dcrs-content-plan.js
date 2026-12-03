@@ -43,8 +43,12 @@
  *    (`SEED_PLACEHOLDER`: what the seed's placeholder pass inserts). Any other existing row keeps its name and its description, in a
  *    module 1 run and a later module's alike, and its name's translation row is not written either (and none is written against a name the
  *    file did not supply): names are changed in the admin, and a re-import must not undo that. The name and the description are tested
- *    separately, each against its own placeholder text. The grade's `points` are still recomputed on every run, and a module 1 run still
- *    writes both rows' `status` and `isdeleted` as before. Only a module 1 run writes a description (as before).
+ *    separately, each against its own placeholder text. The grade's `points` are still recomputed on every run. Only a module 1 run writes
+ *    a description (as before).
+ *  - THE CURRICULUM'S AND THE GRADE'S SWITCHES (`curriculumstatus` / `gradestatus` and `isdeleted`) ARE WRITTEN ONLY WHEN THE ROW IS NEW
+ *    (inserted switched on and not deleted), by a module 1 run and a later module's alike: they are in no update list. A row somebody switched
+ *    off or deleted in the admin stays so, and the run says it in a notice and goes on (the seed's placeholder pass inserts both rows switched
+ *    on, so the first import needs no exception).
  *  - a lesson with no practice question (or no quiz question) still gets its practice (quiz) row, written switched off (status 0): the
  *    learner app lists every switched-on practice as a step and opens it, and a set with no question never finishes. The status is
  *    in the update list, so naming a question later switches the set on.
@@ -119,7 +123,7 @@
  * practice, quiz: the empty string) in the rows it writes in full. The curriculum and the grade (whose names the navigation shows) are
  * named after the programme, and their descriptions blanked, only when the row is new or still holds the seed's placeholder (see above);
  * any other row keeps its name and description. A later module writes only the grade's points (and a name still holding the placeholder),
- * and never touches their status or their other columns: a draft module must not publish the programme.
+ * and never touches their status, `isdeleted` or their other columns (no module does): a draft module must not publish the programme.
  */
 
 const { createHash } = require("crypto");
@@ -568,7 +572,7 @@ const optionRow = (i, text, correct) => ({
  * `{ levels: [{ levelid, levelstatus, isdeleted, points, quiz_points, levelquizrows }] }` for every level of the grade (`levelquizrows`: how
  * many active level-quiz questions it has), and
  * `lessons: [{ lessonid, lessonname, isdeleted, total_points }]` for the module's lesson slots that exist, and
- * `curriculum: { curriculumname, curriculumdescription, km } | null` and `grade: { gradename, gradedescription, km } | null` (`km`: the stored Khmer name row's text, null when none) (the programme's two rows, or null
+ * `curriculum: { curriculumname, curriculumdescription, curriculumstatus, isdeleted, km } | null` and `grade: { gradename, gradedescription, gradestatus, isdeleted, km } | null` (`km`: the stored Khmer name row's text, null when none; the switches are only read, to say in a notice that a row is off or deleted) (the programme's two rows, or null
  * when not there; absent is read as null) and
  * `questions: [{ questionid, roles, options }]` for the module's question slots that exist (`roles`: "practice" and/or "quiz", the sets with an
  * active join row for it; `options`: its stored option rows, or null when they cannot be read) (`readExisting` in dcrs-content-apply.js).
@@ -670,7 +674,8 @@ function planContent(content, ID, { organisationid, now, levelSwitch = null, ren
     siblings.filter((l) => Number(l.levelstatus) === 1 && !Number(l.isdeleted)).reduce((sum, l) => sum + Number(l.points ?? 0), 0) + (levelstatus === 0 ? 0 : levelpoints);
 
   // The curriculum is the programme. Its name and description are written to a row that is new or still the seed's placeholder; any other row keeps
-  // them (they are edited in the admin), and a later module never writes its status, its description or its owner.
+  // them (they are edited in the admin), and a later module never writes its description or its owner. No run writes an existing row's status or
+  // `isdeleted` (they are in no update list): a row is inserted switched on and not deleted, and one switched off or deleted in the admin stays so.
   const notices = [];
   const holds = (row, field) => row === null || row[field] === SEED_PLACEHOLDER[field];
   const curriculumRow = existing === null ? null : existing.curriculum ?? null;
@@ -693,6 +698,16 @@ function planContent(content, ID, { organisationid, now, levelSwitch = null, ren
       );
     }
   }
+  // An existing row that is switched off or deleted stays so; the run says it. (A value that was not read, undefined, says nothing.)
+  for (const [what, row, statusField] of [["curriculum", curriculumRow, "curriculumstatus"], ["grade", gradeRow, "gradestatus"]]) {
+    if (row === null) continue;
+    if (row[statusField] !== undefined && Number(row[statusField]) !== 1) {
+      notices.push(`the ${what} is switched off in the database and stays off; this import does not switch it on, and learners are not shown this module while it is off`);
+    }
+    if (row.isdeleted !== undefined && Number(row.isdeleted) !== 0) {
+      notices.push(`the ${what} is deleted in the database and stays deleted; this import does not restore it, and learners are not shown this module while it is deleted`);
+    }
+  }
   upsert(
     "curriculums",
     "curriculumid",
@@ -708,7 +723,6 @@ function planContent(content, ID, { organisationid, now, levelSwitch = null, ren
     [
       ...(names.curriculum ? ["curriculumname"] : []),
       ...(!later && writeDescription.curriculum ? ["curriculumdescription"] : []),
-      ...(!later ? ["curriculumstatus", "isdeleted"] : []),
     ],
   );
   if (names.curriculum) translate("curriculums", ID.curriculum, "curriculumname", "", content.programme, true);
@@ -730,7 +744,6 @@ function planContent(content, ID, { organisationid, now, levelSwitch = null, ren
     [
       ...(names.grade ? ["gradename"] : []),
       ...(!later && writeDescription.grade ? ["gradedescription"] : []),
-      ...(!later ? ["gradestatus", "isdeleted"] : []),
       "points",
     ],
   );

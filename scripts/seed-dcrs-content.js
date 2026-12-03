@@ -63,6 +63,8 @@
  *    that is new or still holds this seed's own placeholder text (SEED_PLACEHOLDER in scripts/lib/dcrs-content-plan.js); any other
  *    row keeps its name and description (they are edited in the admin), for Module 1 and later modules alike, and when the file's
  *    name differs from the stored one the run says it is not applied, by length only, never the name.
+ *    An existing curriculum or grade also keeps its switches (status and isdeleted): they are written only to a new row, and a
+ *    row that is switched off or deleted stays so, with a notice.
  *  - The English text goes into the base columns and the Khmer text into `contenttranslations`
  *    rows (language km, keyed by the row, the field and, for options, the option id, each with
  *    the hash of the English it translates). The organisation's `contentlanguage` is set to
