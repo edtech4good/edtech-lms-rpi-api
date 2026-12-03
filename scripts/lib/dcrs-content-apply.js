@@ -21,9 +21,10 @@
  *
  * A module after the first attaches to the curriculum and the grade Module 1 made: `preflight` refuses the run, naming which is
  * missing, when the plan's `requires` rows are not in the database. `curriculumNameLengths` is how the seed says, without
- * printing the client's text, whether the run changes the curriculum's name.
+ * printing the client's text, whether the run changes the curriculum's name or keeps the stored one.
  *
- * `readExisting` is what the seed reads, read-only, BEFORE it plans (and before its placeholder pass): the grade's levels (whether
+ * `readExisting` is what the seed reads, read-only, BEFORE it plans (and before its placeholder pass): the curriculum's and the grade's name and
+ * description (the plan writes them only to a new row or one still holding the seed's placeholder, and keeps any other), the grade's levels (whether
  * each is switched on, its points, whether it has a level quiz) and the module's lesson slots as they are (their pass marks and counts
  * too), so that the plan can keep an existing level's switch, require one for a new level, compute the grade's points over the live levels,
  * and refuse a lesson slot that would change meaning or a file that would leave an existing lesson impossible to complete.
@@ -31,7 +32,7 @@
  * These checks run against rows, so they run only in a real run: the dry run (`--dry-run`) opens no database connection and cannot make
  * them. They are made at the start of the real run, before any content write, and a refusal there writes nothing.
  */
-const { statementOf, slotsOf, lessonSlotsOf, questionIdsOf, isSeedPlaceholder, ContentRefused } = require("./dcrs-content-plan");
+const { statementOf, slotsOf, lessonSlotsOf, questionIdsOf, isSeedPlaceholder, TRANSLATION_LANGUAGE, ContentRefused } = require("./dcrs-content-plan");
 
 const blank = () => ({ inserted: 0, updated: 0, unchanged: 0, hidden: 0 });
 
@@ -57,6 +58,31 @@ async function organisationLanguage(conn, plan, lock) {
  */
 async function readExisting(conn, content, ID, placeholders = []) {
   const slots = slotsOf(ID, content.module.number);
+  // The programme's two rows as they are now (null when absent): the plan keeps their name and description unless they are still the seed's placeholder.
+  const [curriculumRows] = await conn.execute("SELECT curriculumname, curriculumdescription FROM curriculums WHERE curriculumid = ?", [ID.curriculum]);
+  const [gradeRows] = await conn.execute("SELECT gradename, gradedescription FROM grades WHERE gradeid = ?", [ID.grade]);
+  // The stored Khmer name of each (null when there is no row, undefined when the translations table is missing): the plan says, and does not apply, a Khmer name that differs.
+  const khmerName = async (tablename, rowid, field) => {
+    let rows;
+    try {
+      [rows] = await conn.execute(
+        "SELECT `text` FROM `contenttranslations` WHERE `tablename` = ? AND `rowid` = ? AND `field` = ? AND `subkey` = ? AND `language` = ?",
+        [tablename, rowid, field, "", TRANSLATION_LANGUAGE],
+      );
+    } catch (err) {
+      // A database without the translations table is for `preflight` to refuse, with its own message (run the migrations first); here the Khmer
+      // name is simply not known (undefined: the plan says nothing about it). Any other error, and this error from any other statement, is thrown.
+      if (err && err.code === "ER_NO_SUCH_TABLE") return undefined;
+      throw err;
+    }
+    return rows.length === 0 ? null : rows[0].text;
+  };
+  const curriculum =
+    curriculumRows.length === 0
+      ? null
+      : { curriculumname: curriculumRows[0].curriculumname, curriculumdescription: curriculumRows[0].curriculumdescription, km: await khmerName("curriculums", ID.curriculum, "curriculumname") };
+  const grade =
+    gradeRows.length === 0 ? null : { gradename: gradeRows[0].gradename, gradedescription: gradeRows[0].gradedescription, km: await khmerName("grades", ID.grade, "gradename") };
   // `levelquizrows`: the level's active level-quiz questions (the same "active" the student API reports as level_has_quiz); its quiz_points count only when there is one.
   const [levels] = await conn.execute(
     "SELECT l.levelid, l.levelstatus, l.isdeleted, l.points, l.quiz_points, " +
@@ -105,7 +131,7 @@ async function readExisting(conn, content, ID, placeholders = []) {
       placeholder: isSeedPlaceholder({ ident: r.questionidentifier, options }, seeded.get(r.questionid)),
     };
   });
-  return { levels, lessons, questions };
+  return { curriculum, grade, levels, lessons, questions };
 }
 
 /** Read-only checks before anything of the content is written; throws ContentRefused with the reason. */
@@ -152,7 +178,8 @@ async function preflight(conn, plan) {
 
 /**
  * The curriculum's name before this run and after it, as lengths in characters (the names are the client's text, so the text is never
- * returned): `{ before: number | null, after: number, same: boolean }`, `before` null when the curriculum is not in the database yet. Read-only.
+ * returned): `{ before: number | null, after: number, same: boolean, applied: boolean }`, `before` null when the curriculum is not in the database yet;
+ * `applied` is whether the plan writes the file's name (false: the stored name is kept, see `plan.names`). Read-only.
  */
 async function curriculumNameLengths(conn, plan) {
   const [rows] = await conn.execute("SELECT curriculumname FROM curriculums WHERE curriculumid = ?", [plan.curriculumid]);
@@ -161,13 +188,15 @@ async function curriculumNameLengths(conn, plan) {
     before: rows.length === 0 ? null : length(rows[0].curriculumname),
     after: length(plan.curriculumName),
     same: rows.length > 0 && rows[0].curriculumname === plan.curriculumName,
+    applied: plan.names ? plan.names.curriculum : true,
   };
 }
 
 /** One line saying what the run does to the curriculum's name, by length only. */
-function formatCurriculumName({ before, after, same }) {
+function formatCurriculumName({ before, after, same, applied = true }) {
   if (before === null) return `  curriculum name: new, ${after} characters`;
   if (same) return `  curriculum name: unchanged, ${after} characters`;
+  if (!applied) return `  curriculum name: kept as stored, ${before} characters; the file's name (${after} characters) differs and is not applied (names are changed in the admin)`;
   return `  curriculum name: renamed, ${before} characters before, ${after} after`;
 }
 

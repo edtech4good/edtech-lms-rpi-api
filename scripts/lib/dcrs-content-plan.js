@@ -36,9 +36,15 @@
  * with a message that names the shape above.
  *
  * What the plan does, in order (parents before the rows that hang from them):
- *  - upserts the curriculum's name and the grade's name (both the programme's), the module's level (its name, its order = the
+ *  - upserts the curriculum and the grade (the programme's), the module's level (its name, its order = the
  *    module number, its status), and for every lesson NAMED in the file: the lesson, its video document, learning item,
  *    practice and quiz, then the questions and the join rows that put them in the practice and the quiz;
+ *  - THE CURRICULUM'S AND THE GRADE'S NAME AND DESCRIPTION ARE WRITTEN ONLY TO A ROW THAT IS NEW OR STILL HOLDS THE SEED'S OWN PLACEHOLDER
+ *    (`SEED_PLACEHOLDER`: what the seed's placeholder pass inserts). Any other existing row keeps its name and its description, in a
+ *    module 1 run and a later module's alike, and its name's translation row is not written either (and none is written against a name the
+ *    file did not supply): names are changed in the admin, and a re-import must not undo that. The name and the description are tested
+ *    separately, each against its own placeholder text. The grade's `points` are still recomputed on every run, and a module 1 run still
+ *    writes both rows' `status` and `isdeleted` as before. Only a module 1 run writes a description (as before).
  *  - a lesson with no practice question (or no quiz question) still gets its practice (quiz) row, written switched off (status 0): the
  *    learner app lists every switched-on practice as a step and opens it, and a set with no question never finishes. The status is
  *    in the update list, so naming a question later switches the set on.
@@ -91,9 +97,9 @@
  *    each with up to four practice and four quiz questions. The curriculum's and the grade's translation rows are the
  *    programme's, not the module's: they keep the id Module 1 gives them whichever module writes them.
  *  - The curriculum and the grade are never created by a module beyond Module 1's fixed ids: a Module 2+ file attaches to the
- *    existing ones (`plan.requires`, checked by the applier's preflight), writes only their names, and is refused when they are
- *    absent. A run whose programme differs from the curriculum's current name renames it; that is how the name is corrected.
- *    A later module writes the names and the points of the curriculum and the grade, and nothing else of them.
+ *    existing ones (`plan.requires`, checked by the applier's preflight), and is refused when they are absent. A run whose programme
+ *    differs from the stored name does NOT rename it (see the rule above; the run says so, by length only). A later module writes
+ *    the grade's points and nothing else of the curriculum and the grade, except the name of a row still holding the placeholder.
  *
  * Two languages, one meaning each (bilingual content design, section 6.4, decision 2). The ENGLISH text
  * goes into the base columns of the rows above, because the readiness programme's organisation has the base
@@ -110,9 +116,10 @@
  *
  * Placeholders. The seed's own pass leaves descriptions like "DCRS lesson" and a grade called "Cohort II" that a learner
  * would see. Content mode blanks every description the file does not provide (curriculum, grade, level, lesson, learning item,
- * practice, quiz: the empty string) in the rows it writes in full, and names the curriculum and the grade, whose names the
- * navigation shows, after the programme. A later module writes only the names of the curriculum and the grade (and the grade's
- * points), and never touches their status or their other columns: a draft module must not publish the programme.
+ * practice, quiz: the empty string) in the rows it writes in full. The curriculum and the grade (whose names the navigation shows) are
+ * named after the programme, and their descriptions blanked, only when the row is new or still holds the seed's placeholder (see above);
+ * any other row keeps its name and description. A later module writes only the grade's points (and a name still holding the placeholder),
+ * and never touches their status or their other columns: a draft module must not publish the programme.
  */
 
 const { createHash } = require("crypto");
@@ -275,6 +282,17 @@ function isSeedPlaceholder(stored, seeded) {
   if (!seeded || !stored || stored.ident !== seeded.ident || !Array.isArray(stored.options) || stored.options.length !== seeded.options.length) return false;
   return stored.options.every((o, j) => o && o.questionoptiontext === seeded.options[j].text && asCorrectFlag(o.questionoptioniscorrect) === Boolean(seeded.options[j].correct));
 }
+
+/**
+ * What the seed's placeholder pass (INSERT IGNORE, scripts/seed-dcrs-content.js in each API, which reads these values from here) writes to the
+ * curriculum and the grade. A stored row that still holds one of these exactly has not been edited by anyone, so the import may replace it.
+ */
+const SEED_PLACEHOLDER = Object.freeze({
+  curriculumname: "DCRS \u2014 Capital Readiness (Cohort II)",
+  curriculumdescription: "Seeded by npm run seed:dcrs",
+  gradename: "Cohort II",
+  gradedescription: "DCRS grade",
+});
 
 /** The four lesson ids of the seed, in lesson order (the seed's id map must agree: a spec checks). */
 const LESSON_IDS = [
@@ -550,9 +568,11 @@ const optionRow = (i, text, correct) => ({
  * `{ levels: [{ levelid, levelstatus, isdeleted, points, quiz_points, levelquizrows }] }` for every level of the grade (`levelquizrows`: how
  * many active level-quiz questions it has), and
  * `lessons: [{ lessonid, lessonname, isdeleted, total_points }]` for the module's lesson slots that exist, and
+ * `curriculum: { curriculumname, curriculumdescription, km } | null` and `grade: { gradename, gradedescription, km } | null` (`km`: the stored Khmer name row's text, null when none) (the programme's two rows, or null
+ * when not there; absent is read as null) and
  * `questions: [{ questionid, roles, options }]` for the module's question slots that exist (`roles`: "practice" and/or "quiz", the sets with an
  * active join row for it; `options`: its stored option rows, or null when they cannot be read) (`readExisting` in dcrs-content-apply.js).
- * Returns `{ baseLanguage, translationLanguage, organisationid, module, curriculumName, requires, steps, media, owned, notices }` (`notices`: what the
+ * Returns `{ baseLanguage, translationLanguage, organisationid, module, curriculumName, names, requires, steps, media, owned, notices }` (`notices`: what the
  * file does to existing rows that the run says in words and does not refuse; empty on a dry run). A step is one of
  *   `{ kind: "upsert", table, pk, id, values, update }`  (INSERT ... ON DUPLICATE KEY UPDATE `update` columns)
  *   `{ kind: "translate", table: "contenttranslations", pk, id, values, update, touch }`  (the same, and `touch`
@@ -563,7 +583,8 @@ const optionRow = (i, text, correct) => ({
  * `owned` lists the seed rows that must belong to `organisationid` (or to nobody yet) for the translations to be its own.
  * `requires` lists the rows that must already be in the database (the curriculum and the grade, for a module after the first).
  * `module` is `{ number, levelid, levelorder, levelstatus, levelpoints, gradepoints, levelIsNew }`; `levelstatus` is null when it is not
- * known (a dry run with neither flag), `levelIsNew` null when `existing` is null.
+ * known (a dry run with neither flag), `levelIsNew` null when `existing` is null. `names` is `{ curriculum, grade }`, each true when the run writes
+ * that row's name (the row is new, absent from `existing`, or still holds the seed's placeholder name), false when it keeps what is stored.
  */
 function planContent(content, ID, { organisationid, now, levelSwitch = null, renameLessons = false, existing = null } = {}) {
   validateContent(content, ID);
@@ -648,7 +669,30 @@ function planContent(content, ID, { organisationid, now, levelSwitch = null, ren
   const gradepoints =
     siblings.filter((l) => Number(l.levelstatus) === 1 && !Number(l.isdeleted)).reduce((sum, l) => sum + Number(l.points ?? 0), 0) + (levelstatus === 0 ? 0 : levelpoints);
 
-  // The curriculum is the programme. A later module only renames it (and never changes its status, its description or its owner).
+  // The curriculum is the programme. Its name and description are written to a row that is new or still the seed's placeholder; any other row keeps
+  // them (they are edited in the admin), and a later module never writes its status, its description or its owner.
+  const notices = [];
+  const holds = (row, field) => row === null || row[field] === SEED_PLACEHOLDER[field];
+  const curriculumRow = existing === null ? null : existing.curriculum ?? null;
+  const gradeRow = existing === null ? null : existing.grade ?? null;
+  const names = { curriculum: holds(curriculumRow, "curriculumname"), grade: holds(gradeRow, "gradename") };
+  const writeDescription = { curriculum: holds(curriculumRow, "curriculumdescription"), grade: holds(gradeRow, "gradedescription") };
+  const length = (text) => [...String(text)].length;
+  for (const [what, row, field, written] of [["curriculum", curriculumRow, "curriculumname", names.curriculum], ["grade", gradeRow, "gradename", names.grade]]) {
+    if (written) continue;
+    if (row[field] !== t(content.programme)) {
+      notices.push(`the ${what}'s name is kept as it is in the database (${length(row[field])} characters) and the file's programme name (${length(t(content.programme))} characters) is not applied; names are changed in the admin`);
+    }
+    // The Khmer name is kept with the English one (decided): a Khmer-only correction is not applied either, and the run says so. `km` is the stored
+    // Khmer name row's text, null when there is none; undefined means it was not read (nothing is said then).
+    if (row.km !== undefined && row.km !== content.programme.km) {
+      notices.push(
+        row.km === null
+          ? `the ${what} has no Khmer name in the database, and the file's (${length(content.programme.km)} characters) is not applied; names are changed in the admin`
+          : `the ${what}'s Khmer name in the database (${length(row.km)} characters) differs from the file's (${length(content.programme.km)} characters) and is not applied; names are changed in the admin`,
+      );
+    }
+  }
   upsert(
     "curriculums",
     "curriculumid",
@@ -661,9 +705,13 @@ function planContent(content, ID, { organisationid, now, levelSwitch = null, ren
       subjectid: ID.subject,
       organisationid,
     },
-    later ? ["curriculumname"] : ["curriculumname", "curriculumdescription", "curriculumstatus", "isdeleted"],
+    [
+      ...(names.curriculum ? ["curriculumname"] : []),
+      ...(!later && writeDescription.curriculum ? ["curriculumdescription"] : []),
+      ...(!later ? ["curriculumstatus", "isdeleted"] : []),
+    ],
   );
-  translate("curriculums", ID.curriculum, "curriculumname", "", content.programme, true);
+  if (names.curriculum) translate("curriculums", ID.curriculum, "curriculumname", "", content.programme, true);
   // The grade is the programme's one track and keeps its name; the navigation shows it and it cannot be empty.
   upsert(
     "grades",
@@ -679,9 +727,14 @@ function planContent(content, ID, { organisationid, now, levelSwitch = null, ren
       passing_points: 80,
       points: gradepoints,
     },
-    later ? ["gradename", "points"] : ["gradename", "gradedescription", "gradestatus", "isdeleted", "points"],
+    [
+      ...(names.grade ? ["gradename"] : []),
+      ...(!later && writeDescription.grade ? ["gradedescription"] : []),
+      ...(!later ? ["gradestatus", "isdeleted"] : []),
+      "points",
+    ],
   );
-  translate("grades", ID.grade, "gradename", "", content.programme, true);
+  if (names.grade) translate("grades", ID.grade, "gradename", "", content.programme, true);
   // Each module is a level under that grade, in module order.
   upsert(
     "levels",
@@ -727,7 +780,6 @@ function planContent(content, ID, { organisationid, now, levelSwitch = null, ren
   // A question that is already in the database keeps its meaning: the id is what a learner's answers hang from. So a file is refused, before
   // anything is written, when it would put an existing question in the other set (practice or quiz), give it another number of options, or
   // move its correct option. Text-only changes pass. This reads every question the file names, whatever the id is derived from.
-  const notices = [];
   if (existing !== null) {
     const rows = new Map((existing.questions ?? []).map((r) => [r.questionid, r]));
     const changes = [];
@@ -1028,6 +1080,7 @@ function planContent(content, ID, { organisationid, now, levelSwitch = null, ren
     module: { number: moduleNumber, levelid: slots.level, levelorder: moduleNumber, levelstatus, levelpoints, gradepoints, levelIsNew: existing === null ? null : ownLevel === null },
     curriculumid: ID.curriculum,
     curriculumName: t(content.programme),
+    names,
     requires,
     steps,
     media,
@@ -1056,7 +1109,8 @@ function statementOf(step) {
     return {
       sql:
         `INSERT INTO ${q(step.table)} (${cols.map(q).join(", ")}) VALUES (${cols.map(() => "?").join(", ")}) ` +
-        `ON DUPLICATE KEY UPDATE ${step.update.map((c) => `${q(c)} = VALUES(${q(c)})`).join(", ")}`,
+        // An empty update list (a row that is kept as it is) must still be valid SQL: assign the key to itself, which changes nothing.
+        `ON DUPLICATE KEY UPDATE ${(step.update.length > 0 ? step.update : [step.pk]).map((c) => (step.update.length > 0 ? `${q(c)} = VALUES(${q(c)})` : `${q(c)} = ${q(c)}`)).join(", ")}`,
       params: cols.map((c) => step.values[c]),
     };
   }
@@ -1081,6 +1135,7 @@ module.exports = {
   reachablePoints,
   asCorrectFlag,
   isSeedPlaceholder,
+  SEED_PLACEHOLDER,
   MAX_LESSONS_LATER_MODULE,
   OLD_SHAPE,
   ContentRefused,
