@@ -59,8 +59,10 @@
  *  - `--rename-lessons`: a Module 2+ lesson is identified by its `order`; a run whose lesson in a slot has another English
  *    name than the one already there (hidden or not) is refused unless this flag says the rename is meant.
  *  - A Module 2+ file attaches to the curriculum and the grade that exist and is refused when they are absent
- *    (seed Module 1 first). It renames the curriculum and the grade when its `programme` differs from their
- *    current name; the run prints the old and the new name's length, never the name.
+ *    (seed Module 1 first). The `programme` name and the empty description are written only to a curriculum or grade
+ *    that is new or still holds this seed's own placeholder text (SEED_PLACEHOLDER in scripts/lib/dcrs-content-plan.js); any other
+ *    row keeps its name and description (they are edited in the admin), for Module 1 and later modules alike, and when the file's
+ *    name differs from the stored one the run says it is not applied, by length only, never the name.
  *  - The English text goes into the base columns and the Khmer text into `contenttranslations`
  *    rows (language km, keyed by the row, the field and, for options, the option id, each with
  *    the hash of the English it translates). The organisation's `contentlanguage` is set to
@@ -81,7 +83,7 @@ const mysql = require("mysql2/promise");
 const md5 = require("crypto-js/md5");
 const bcryptjs = require("bcryptjs");
 const { ensureOrganisation, fillAndVerify } = require("./lib/seed-organisations");
-const { planContent } = require("./lib/dcrs-content-plan");
+const { planContent, SEED_PLACEHOLDER } = require("./lib/dcrs-content-plan");
 const { applyPlan, preflight, readExisting, formatReport, curriculumNameLengths, formatCurriculumName } = require("./lib/dcrs-content-apply");
 const { prepare, refuse, printDryRun, levelSwitchOf, describeSwitch, describeMedia, printNotices } = require("./lib/dcrs-content-cli");
 
@@ -327,10 +329,10 @@ async function main() {
       [ID.subject, "Business Foundations", "DCRS subject", organisationid]);
 
     await q(`INSERT IGNORE INTO curriculums (curriculumid, curriculumname, curriculumstatus, curriculumdescription, isdeleted, subjectid, organisationid) VALUES (?,?,1,?,0,?,?)`,
-      [ID.curriculum, "DCRS — Capital Readiness (Cohort II)", "Seeded by npm run seed:dcrs", ID.subject, organisationid]);
+      [ID.curriculum, SEED_PLACEHOLDER.curriculumname, SEED_PLACEHOLDER.curriculumdescription, ID.subject, organisationid]);
 
     await q(`INSERT IGNORE INTO grades (gradeid, curriculumid, gradestatus, gradename, gradedescription, gradeorder, isdeleted, passing_points, points) VALUES (?,?,1,?,?,1,0,80,100)`,
-      [ID.grade, ID.curriculum, "Cohort II", "DCRS grade"]);
+      [ID.grade, ID.curriculum, SEED_PLACEHOLDER.gradename, SEED_PLACEHOLDER.gradedescription]);
 
     await q(`INSERT IGNORE INTO levels (levelid, gradeid, levelname, leveldescription, isdeleted, levelstatus, levelorder, passing_points, quiz_points, points) VALUES (?,?,?,?,0,1,1,80,20,100)`,
       [ID.level, ID.grade, "Module 1: Business Vision & Goals", "DCRS level"]);
