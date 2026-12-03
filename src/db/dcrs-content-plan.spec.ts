@@ -2995,8 +2995,8 @@ describe("an existing curriculum and grade keep the name and the description an 
   });
 
   describe("a switched off or deleted curriculum or grade stays so", () => {
-    const SWITCHED_OFF = (what: string) => `the ${what} is switched off in the database and stays off; learners do not see this module until it is switched on in the admin`;
-    const DELETED = (what: string) => `the ${what} is deleted in the database and stays deleted; learners do not see this module until it is restored in the admin`;
+    const SWITCHED_OFF = (what: string) => `the ${what} is switched off in the database and stays off; this import does not switch it on, and learners are not shown this module while it is off`;
+    const DELETED = (what: string) => `the ${what} is deleted in the database and stays deleted; this import does not restore it, and learners are not shown this module while it is deleted`;
     const noticesOf = (p: Json) => p.notices.filter((n: string) => SWITCH_NOTICE.test(n));
     const runs: [string, Json, Json][] = [
       ["module 1", sample({ programme: bi("file programme") }), {}],

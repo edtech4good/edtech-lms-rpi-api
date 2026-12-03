@@ -702,10 +702,10 @@ function planContent(content, ID, { organisationid, now, levelSwitch = null, ren
   for (const [what, row, statusField] of [["curriculum", curriculumRow, "curriculumstatus"], ["grade", gradeRow, "gradestatus"]]) {
     if (row === null) continue;
     if (row[statusField] !== undefined && Number(row[statusField]) !== 1) {
-      notices.push(`the ${what} is switched off in the database and stays off; learners do not see this module until it is switched on in the admin`);
+      notices.push(`the ${what} is switched off in the database and stays off; this import does not switch it on, and learners are not shown this module while it is off`);
     }
     if (row.isdeleted !== undefined && Number(row.isdeleted) !== 0) {
-      notices.push(`the ${what} is deleted in the database and stays deleted; learners do not see this module until it is restored in the admin`);
+      notices.push(`the ${what} is deleted in the database and stays deleted; this import does not restore it, and learners are not shown this module while it is deleted`);
     }
   }
   upsert(
