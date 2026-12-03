@@ -696,7 +696,7 @@ describe("planning a module after the first", () => {
     }
   });
 
-  it("renames the curriculum and the grade (and sets the grade's points) and no more: their other columns are not in the update list, so a draft module cannot publish the programme", () => {
+  it("writes the curriculum and the grade (their names only while still the placeholder, and the grade's points) and no more: their other columns are not in the update list, so a draft module cannot publish the programme", () => {
     const p = p2();
     const c = p.steps.find((s: Json) => s.kind === "upsert" && s.table === "curriculums");
     const g = p.steps.find((s: Json) => s.kind === "upsert" && s.table === "grades");
@@ -1155,6 +1155,10 @@ const fakeConn = (opts: { ignoreUpdates?: boolean; failOnTable?: string; noTrans
       if (/^SELECT curriculumname, curriculumdescription FROM curriculums WHERE curriculumid = \?$/.test(sql)) {
         const row = store.curriculums?.[params[0] as string];
         return [(row ? [{ curriculumname: row.curriculumname, curriculumdescription: row.curriculumdescription }] : []) as unknown as Json, undefined];
+      }
+      if (/^SELECT `text` FROM `contenttranslations` WHERE `tablename` = \? AND `rowid` = \? AND `field` = \? AND `subkey` = \? AND `language` = \?$/.test(sql)) {
+        const row = store.contenttranslations?.[(params as string[]).join("|")];
+        return [(row ? [{ text: row.text }] : []) as unknown as Json, undefined];
       }
       if (/^SELECT gradename, gradedescription FROM grades WHERE gradeid = \?$/.test(sql)) {
         const row = store.grades?.[params[0] as string];
@@ -2885,8 +2889,8 @@ describe("an existing curriculum and grade keep the name and the description an 
   it("reads the two rows (name and description) before anything is written", async () => {
     const fake = await edited();
     const existing = await readExisting(fake.conn, sample(), ID, PLACEHOLDER_QUESTIONS);
-    expect(existing.curriculum).toEqual({ curriculumname: "en edited curriculum", curriculumdescription: "en edited curriculum text" });
-    expect(existing.grade).toEqual({ gradename: "en edited grade", gradedescription: "en edited grade text" });
+    expect(existing.curriculum).toEqual({ curriculumname: "en edited curriculum", curriculumdescription: "en edited curriculum text", km: km("edited curriculum") });
+    expect(existing.grade).toEqual({ gradename: "en edited grade", gradedescription: "en edited grade text", km: km("edited grade") });
     delete fake.store.curriculums;
     delete fake.store.grades;
     const bare = await readExisting(fake.conn, sample(), ID, PLACEHOLDER_QUESTIONS);
@@ -3023,5 +3027,89 @@ describe("an existing curriculum and grade keep the name and the description an 
     fake.store.curriculums[ID.curriculum].curriculumname = `${SEED_PLACEHOLDER.curriculumname} `;
     fake.store.grades[ID.grade].gradename = SEED_PLACEHOLDER.gradename.toLowerCase();
     expect((await planFor(fake, sample())).names).toEqual({ curriculum: false, grade: false });
+  });
+});
+
+describe("what a kept row says about its Khmer name, blank values, and the seed's placeholder text", () => {
+  const curriculumKey = `curriculums|${ID.curriculum}|curriculumname||km`;
+  const gradeKey = `grades|${ID.grade}|gradename||km`;
+  const row = (tablename: string, rowid: string, field: string, en: string, text: string) => ({
+    translationid: "44444444-4444-4444-8444-444444444444", organisationid: ORG, tablename, rowid, field, subkey: "", language: "km", text, sourcehash: sourceHash(en), lastupdated: "2026-11-20 08:00:00.000",
+  });
+  const planFor = async (fake: Json, content: Json) =>
+    planContent(content, ID, { organisationid: ORG, now: NOW, existing: await readExisting(fake.conn, content, ID, PLACEHOLDER_QUESTIONS) });
+  /** A database whose two rows hold the file's English name (so it is "the same"), with the Khmer rows given. */
+  const stored = (curriculumKm: string | null, gradeKm: string | null) => {
+    const fake = fakeConn();
+    placeholderRows(fake.store);
+    Object.assign(fake.store.curriculums[ID.curriculum], { curriculumname: "en programme" });
+    Object.assign(fake.store.grades[ID.grade], { gradename: "en programme" });
+    fake.store.contenttranslations = {};
+    if (curriculumKm !== null) fake.store.contenttranslations[curriculumKey] = row("curriculums", ID.curriculum, "curriculumname", "en programme", curriculumKm);
+    if (gradeKm !== null) fake.store.contenttranslations[gradeKey] = row("grades", ID.grade, "gradename", "en programme", gradeKm);
+    return fake;
+  };
+  const khmerNotices = (p: Json) => p.notices.filter((n: string) => /Khmer name/.test(n));
+  const file = () => sample({ programme: bi("programme") });
+
+  it("reads the stored Khmer name of each row, read-only, null when there is none", async () => {
+    const fake = stored(km("one"), null);
+    const existing = await readExisting(fake.conn, file(), ID, PLACEHOLDER_QUESTIONS);
+    expect([existing.curriculum.km, existing.grade.km]).toEqual([km("one"), null]);
+    expect(fake.conn.execute.mock.calls.filter(([sql]: [string, unknown[]]) => !/^SELECT/.test(sql))).toEqual([]);
+  });
+
+  it("says, by length only, that a different Khmer name is not applied when the English name is the same", async () => {
+    const fake = stored(km("old curriculum"), km("old grade name"));
+    const text = khmerNotices(await planFor(fake, file()));
+    expect(text).toEqual([
+      `the curriculum's Khmer name in the database (${[...km("old curriculum")].length} characters) differs from the file's (${[...km("programme")].length} characters) and is not applied; names are changed in the admin`,
+      `the grade's Khmer name in the database (${[...km("old grade name")].length} characters) differs from the file's (${[...km("programme")].length} characters) and is not applied; names are changed in the admin`,
+    ]);
+    expect(text.join("\n")).not.toMatch(/\u1780|programme/);
+  });
+
+  it("says it too when the English name differs and is kept, and when there is no Khmer row at all", async () => {
+    const fake = stored(null, km("old grade name"));
+    fake.store.curriculums[ID.curriculum].curriculumname = "en edited";
+    const p = await planFor(fake, file());
+    expect(p.notices.filter((n: string) => /name is kept/.test(n))).toHaveLength(1);
+    expect(khmerNotices(p)).toEqual([
+      `the curriculum has no Khmer name in the database, and the file's (${[...km("programme")].length} characters) is not applied; names are changed in the admin`,
+      `the grade's Khmer name in the database (${[...km("old grade name")].length} characters) differs from the file's (${[...km("programme")].length} characters) and is not applied; names are changed in the admin`,
+    ]);
+  });
+
+  it("says nothing about the Khmer name when it is the same, or when the row is written because it is new or still the placeholder", async () => {
+    expect(khmerNotices(await planFor(stored(km("programme"), km("programme")), file()))).toEqual([]);
+    const fresh = fakeConn();
+    placeholderRows(fresh.store); // the seed's placeholder names, no Khmer rows: the file's names are written
+    expect(khmerNotices(await planFor(fresh, file()))).toEqual([]);
+  });
+
+  it("keeps a blank stored name or description, and does not take it for the placeholder", async () => {
+    for (const blank of ["", null]) {
+      const fake = fakeConn();
+      placeholderRows(fake.store);
+      Object.assign(fake.store.curriculums[ID.curriculum], { curriculumname: blank, curriculumdescription: blank });
+      Object.assign(fake.store.grades[ID.grade], { gradename: blank, gradedescription: blank });
+      // eslint-disable-next-line no-await-in-loop
+      const p = await planFor(fake, file());
+      expect(p.names).toEqual({ curriculum: false, grade: false });
+      expect(p.steps.find((s: Json) => s.kind === "upsert" && s.table === "curriculums").update).toEqual(["curriculumstatus", "isdeleted"]);
+      expect(p.steps.find((s: Json) => s.kind === "upsert" && s.table === "grades").update).toEqual(["gradestatus", "isdeleted", "points"]);
+      // eslint-disable-next-line no-await-in-loop
+      await applyPlan(fake.conn, p);
+      expect(fake.store.curriculums[ID.curriculum]).toMatchObject({ curriculumname: blank, curriculumdescription: blank });
+      expect(fake.store.grades[ID.grade]).toMatchObject({ gradename: blank, gradedescription: blank });
+    }
+  });
+
+  it("has the seed's placeholder pass write the plan's SEED_PLACEHOLDER text, never a copy of it", () => {
+    const source = fs.readFileSync(path.join(__dirname, "..", "..", "scripts", "seed-dcrs-content.js"), "utf8");
+    for (const key of ["curriculumname", "curriculumdescription", "gradename", "gradedescription"]) {
+      expect(source).toContain(`SEED_PLACEHOLDER.${key}`);
+      expect(source).not.toContain(JSON.stringify(SEED_PLACEHOLDER[key]));
+    }
   });
 });

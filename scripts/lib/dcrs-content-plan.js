@@ -116,9 +116,10 @@
  *
  * Placeholders. The seed's own pass leaves descriptions like "DCRS lesson" and a grade called "Cohort II" that a learner
  * would see. Content mode blanks every description the file does not provide (curriculum, grade, level, lesson, learning item,
- * practice, quiz: the empty string) in the rows it writes in full, and names the curriculum and the grade, whose names the
- * navigation shows, after the programme. A later module writes only the names of the curriculum and the grade (and the grade's
- * points), and never touches their status or their other columns: a draft module must not publish the programme.
+ * practice, quiz: the empty string) in the rows it writes in full. The curriculum and the grade (whose names the navigation shows) are
+ * named after the programme, and their descriptions blanked, only when the row is new or still holds the seed's placeholder (see above);
+ * any other row keeps its name and description. A later module writes only the grade's points (and a name still holding the placeholder),
+ * and never touches their status or their other columns: a draft module must not publish the programme.
  */
 
 const { createHash } = require("crypto");
@@ -567,7 +568,7 @@ const optionRow = (i, text, correct) => ({
  * `{ levels: [{ levelid, levelstatus, isdeleted, points, quiz_points, levelquizrows }] }` for every level of the grade (`levelquizrows`: how
  * many active level-quiz questions it has), and
  * `lessons: [{ lessonid, lessonname, isdeleted, total_points }]` for the module's lesson slots that exist, and
- * `curriculum: { curriculumname, curriculumdescription } | null` and `grade: { gradename, gradedescription } | null` (the programme's two rows, or null
+ * `curriculum: { curriculumname, curriculumdescription, km } | null` and `grade: { gradename, gradedescription, km } | null` (`km`: the stored Khmer name row's text, null when none) (the programme's two rows, or null
  * when not there; absent is read as null) and
  * `questions: [{ questionid, roles, options }]` for the module's question slots that exist (`roles`: "practice" and/or "quiz", the sets with an
  * active join row for it; `options`: its stored option rows, or null when they cannot be read) (`readExisting` in dcrs-content-apply.js).
@@ -678,8 +679,18 @@ function planContent(content, ID, { organisationid, now, levelSwitch = null, ren
   const writeDescription = { curriculum: holds(curriculumRow, "curriculumdescription"), grade: holds(gradeRow, "gradedescription") };
   const length = (text) => [...String(text)].length;
   for (const [what, row, field, written] of [["curriculum", curriculumRow, "curriculumname", names.curriculum], ["grade", gradeRow, "gradename", names.grade]]) {
-    if (!written && row[field] !== t(content.programme)) {
+    if (written) continue;
+    if (row[field] !== t(content.programme)) {
       notices.push(`the ${what}'s name is kept as it is in the database (${length(row[field])} characters) and the file's programme name (${length(t(content.programme))} characters) is not applied; names are changed in the admin`);
+    }
+    // The Khmer name is kept with the English one (decided): a Khmer-only correction is not applied either, and the run says so. `km` is the stored
+    // Khmer name row's text, null when there is none; undefined means it was not read (nothing is said then).
+    if (row.km !== undefined && row.km !== content.programme.km) {
+      notices.push(
+        row.km === null
+          ? `the ${what} has no Khmer name in the database, and the file's (${length(content.programme.km)} characters) is not applied; names are changed in the admin`
+          : `the ${what}'s Khmer name in the database (${length(row.km)} characters) differs from the file's (${length(content.programme.km)} characters) and is not applied; names are changed in the admin`,
+      );
     }
   }
   upsert(
