@@ -61,12 +61,20 @@ async function readExisting(conn, content, ID, placeholders = []) {
   // The programme's two rows as they are now (null when absent): the plan keeps their name and description unless they are still the seed's placeholder.
   const [curriculumRows] = await conn.execute("SELECT curriculumname, curriculumdescription FROM curriculums WHERE curriculumid = ?", [ID.curriculum]);
   const [gradeRows] = await conn.execute("SELECT gradename, gradedescription FROM grades WHERE gradeid = ?", [ID.grade]);
-  // The stored Khmer name of each (null when there is no row): the plan says, and does not apply, a Khmer name that differs.
+  // The stored Khmer name of each (null when there is no row, undefined when the translations table is missing): the plan says, and does not apply, a Khmer name that differs.
   const khmerName = async (tablename, rowid, field) => {
-    const [rows] = await conn.execute(
-      "SELECT `text` FROM `contenttranslations` WHERE `tablename` = ? AND `rowid` = ? AND `field` = ? AND `subkey` = ? AND `language` = ?",
-      [tablename, rowid, field, "", TRANSLATION_LANGUAGE],
-    );
+    let rows;
+    try {
+      [rows] = await conn.execute(
+        "SELECT `text` FROM `contenttranslations` WHERE `tablename` = ? AND `rowid` = ? AND `field` = ? AND `subkey` = ? AND `language` = ?",
+        [tablename, rowid, field, "", TRANSLATION_LANGUAGE],
+      );
+    } catch (err) {
+      // A database without the translations table is for `preflight` to refuse, with its own message (run the migrations first); here the Khmer
+      // name is simply not known (undefined: the plan says nothing about it). Any other error, and this error from any other statement, is thrown.
+      if (err && err.code === "ER_NO_SUCH_TABLE") return undefined;
+      throw err;
+    }
     return rows.length === 0 ? null : rows[0].text;
   };
   const curriculum =

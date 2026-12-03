@@ -1108,7 +1108,7 @@ describe("statementOf", () => {
 // ---- the applier, on an in-memory stand-in for the connection ----------------------------------
 
 type Store = Record<string, Record<string, Json>>;
-const fakeConn = (opts: { ignoreUpdates?: boolean; failOnTable?: string; noTranslationsTable?: boolean } = {}) => {
+const fakeConn = (opts: { ignoreUpdates?: boolean; failOnTable?: string; noTranslationsTable?: boolean; selectError?: { match: RegExp; code: string } } = {}) => {
   let store: Store = {};
   let snapshot: Store | null = null;
   const log: string[] = [];
@@ -1128,6 +1128,7 @@ const fakeConn = (opts: { ignoreUpdates?: boolean; failOnTable?: string; noTrans
       log.push("rollback");
     }),
     execute: jest.fn(async (sql: string, params: unknown[]): Promise<[Json, undefined]> => {
+      if (opts.selectError && opts.selectError.match.test(sql)) throw Object.assign(new Error(opts.selectError.code), { code: opts.selectError.code });
       if (/information_schema\.columns/.test(sql)) return [[{ n: opts.noTranslationsTable ? 1 : 2 }] as unknown as Json, undefined];
       if (/^SELECT l\.levelid, l\.levelstatus, l\.isdeleted, l\.points, l\.quiz_points, \(SELECT COUNT\(\*\) FROM `levelquizquestions` q WHERE q\.`levelid` = l\.`levelid` AND q\.`levelquizquestionstatus` = 1\) AS levelquizrows FROM `levels` l WHERE l\.`gradeid` = \?$/.test(sql)) {
         const rows = Object.values(store.levels ?? {}).filter((l: Json) => l.gradeid === params[0]);
@@ -3111,5 +3112,37 @@ describe("what a kept row says about its Khmer name, blank values, and the seed'
       expect(source).toContain(`SEED_PLACEHOLDER.${key}`);
       expect(source).not.toContain(JSON.stringify(SEED_PLACEHOLDER[key]));
     }
+  });
+
+  describe("a database without the translations table", () => {
+    const khmerSelect = /FROM `contenttranslations` WHERE `tablename` = \? AND `rowid` = \? AND `field` = \?/;
+    const read = (fake: Json) => readExisting(fake.conn, file(), ID, PLACEHOLDER_QUESTIONS);
+
+    it("reaches the preflight's refusal with nothing written: the Khmer name is just not known", async () => {
+      const fake = fakeConn({ noTranslationsTable: true, selectError: { match: khmerSelect, code: "ER_NO_SUCH_TABLE" } });
+      placeholderRows(fake.store);
+      Object.assign(fake.store.curriculums[ID.curriculum], { curriculumname: "en programme" });
+      Object.assign(fake.store.grades[ID.grade], { gradename: "en programme" });
+      const before = JSON.stringify(fake.store);
+      const existing = await read(fake);
+      expect([existing.curriculum.km, existing.grade.km]).toEqual([undefined, undefined]);
+      const p = planContent(file(), ID, { organisationid: ORG, now: NOW, existing });
+      expect(khmerNotices(p)).toEqual([]);
+      await expect(preflight(fake.conn, p)).rejects.toThrow(/run the migrations first/);
+      expect(fake.conn.execute.mock.calls.filter(([sql]: [string, unknown[]]) => !/^SELECT/.test(sql))).toEqual([]);
+      expect(JSON.stringify(fake.store)).toBe(before);
+    });
+
+    it("throws any other error from that SELECT, and the same error from any other statement", async () => {
+      const other = fakeConn({ selectError: { match: khmerSelect, code: "ER_BAD_FIELD_ERROR" } });
+      placeholderRows(other.store);
+      await expect(read(other)).rejects.toThrow("ER_BAD_FIELD_ERROR");
+      for (const match of [/FROM curriculums WHERE/, /FROM grades WHERE/, /FROM `levels` l/, /FROM `lessons`/]) {
+        const fake = fakeConn({ selectError: { match, code: "ER_NO_SUCH_TABLE" } });
+        placeholderRows(fake.store);
+        // eslint-disable-next-line no-await-in-loop
+        await expect(read(fake)).rejects.toThrow("ER_NO_SUCH_TABLE");
+      }
+    });
   });
 });
