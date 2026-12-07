@@ -299,6 +299,44 @@ suite("savelevelquizresult with requireLessonQuizPass (real controller, scratch 
       ]);
     });
 
+    it("a replay of the same failed submission (same start time) adds no row, no points and no award", async () => {
+      const learner = await makeLearner(on);
+      const starttime = nextTime();
+      await submitQuiz(learner, ids.levelM, 1, starttime);
+      const before = { attempts: await attempts(learner, ids.levelM), totals: await totals(learner, ids.levelM) };
+      await submitQuiz(learner, ids.levelM, 1, starttime);
+      expect({ attempts: await attempts(learner, ids.levelM), totals: await totals(learner, ids.levelM) }).toEqual(before);
+      expect(before.attempts).toHaveLength(1);
+    });
+
+    it("a replay of a failed submission, with a pass after it, still adds the quiz's points once", async () => {
+      const learner = await makeLearner(on);
+      const starttime = nextTime();
+      await submitQuiz(learner, ids.levelM, 1, starttime);
+      await submitQuiz(learner, ids.levelM, 1, starttime);
+      await submitQuiz(learner, ids.levelM, 2);
+      expect(await totals(learner, ids.levelM)).toEqual({ level: 40, completed: true, grade: 40, awards: 1 });
+    });
+
+    it("a resent pass (same start time) adds no row, no points and no second award, and answers success", async () => {
+      const learner = await makeLearner(on);
+      const starttime = nextTime();
+      await submitQuiz(learner, ids.levelM, 2, starttime);
+      const before = { attempts: await attempts(learner, ids.levelM), totals: await totals(learner, ids.levelM) };
+      await expect(submitQuiz(learner, ids.levelM, 2, starttime)).resolves.toEqual({ data: true, error: false });
+      expect({ attempts: await attempts(learner, ids.levelM), totals: await totals(learner, ids.levelM) }).toEqual(before);
+      expect(before.totals).toEqual({ level: 40, completed: true, grade: 40, awards: 1 });
+    });
+
+    it("with the setting off, a resent failed submission adds no row and credits the quiz's points once", async () => {
+      const learner = await makeLearner(await makeOrg(null));
+      const starttime = nextTime();
+      await submitQuiz(learner, ids.levelM, 1, starttime);
+      await expect(submitQuiz(learner, ids.levelM, 1, starttime)).resolves.toEqual({ data: true, error: false });
+      expect(await attempts(learner, ids.levelM)).toEqual([{ points: 40, ispass: false, pct: 50 }]);
+      expect(await totals(learner, ids.levelM)).toEqual({ level: 40, completed: true, grade: 40, awards: 1 });
+    });
+
     it("a pass dated before a failed attempt is credited once: the next submission adds nothing", async () => {
       const learner = await makeLearner(on);
       const t5 = nextTime();
@@ -411,6 +449,7 @@ suite("savelevelquizresult with requireLessonQuizPass (real controller, scratch 
 
     it("a Khmer translation overlays the question and its options; no translation keeps the stored text; the switched-off question is absent", async () => {
       const org = await makeOrg(null);
+      await sql("UPDATE organisations SET contentlanguage = 'en' WHERE organisationid = :id", { id: org });
       await translate(org, ids.q1, "questiontext", "", TEXT_KM, QUESTION_TEXT);
       await translate(org, ids.q1, "questionoptiontext", OPTION_ID, OPTION_KM, OPTION_TEXT);
       const body = await fetchQuiz(org, "1");
@@ -421,7 +460,7 @@ suite("savelevelquizresult with requireLessonQuizPass (real controller, scratch 
       expect(byid(ids.q1).translations).toEqual({ km: { questiontext: TEXT_KM, [`questionoptiontext.${OPTION_ID}`]: OPTION_KM } });
       expect(byid(ids.q2).translations).toEqual({});
       expect(byid(ids.q2).questiontext).toBe(QUESTION_TEXT);
-      expect(body).toHaveProperty("contentlanguage");
+      expect(body.contentlanguage).toBe("en");
     });
 
     it("another organisation's translation is never served", async () => {
