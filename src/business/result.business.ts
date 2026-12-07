@@ -509,8 +509,9 @@ export class ResultBusiness {
         if (passes.length === 0) {
             return null;
         }
-        await this.syncrows(passes, level.levelid, user, points, level.points, transaction);
-        return { points, fullpoints: level.points };
+        // The module quiz's own total, as its create path stores (not the whole module's points).
+        await this.syncrows(passes, level.levelid, user, points, points, transaction);
+        return { points, fullpoints: points };
     }
 
     getoldpoints = async (studentid: string | undefined, referenceid: string, newpoints: number) => {
