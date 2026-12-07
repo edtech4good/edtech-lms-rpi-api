@@ -51,6 +51,8 @@ beforeEach(() => {
   // Backs LessonBusiness.getstudent, which every entry point below calls
   // first (students.findOne({ where: { schooluserid } })).
   mockedStudents.findOne.mockResolvedValue({ studentid: STUDENTID });
+  // No module quiz unless a test sets one up.
+  mockedLevelQuizQuestions.findAll.mockResolvedValue([]);
 });
 
 afterEach(() => {
