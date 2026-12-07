@@ -5,6 +5,7 @@ import { lessonpractices } from "src/models/data-models/lessonpractices";
 import { lessonpracticequestions } from "src/models/data-models/lessonpracticequestions";
 import { lessonquizquestions } from "src/models/data-models/lessonquizquestions";
 import { lessonquizzes } from "src/models/data-models/lessonquizzes";
+import { levelquizquestions } from "src/models/data-models/levelquizquestions";
 import { students } from "src/models/data-models/students";
 import { studentlearningprogress } from "src/models/data-models/studentlearningprogress";
 import { studentprogress } from "src/models/data-models/studentprogress";
@@ -27,6 +28,7 @@ jest.mock("src/models/data-models/lessonpractices");
 jest.mock("src/models/data-models/lessonpracticequestions");
 jest.mock("src/models/data-models/lessonquizquestions");
 jest.mock("src/models/data-models/lessonquizzes");
+jest.mock("src/models/data-models/levelquizquestions");
 jest.mock("src/models/data-models/students");
 jest.mock("src/models/data-models/studentlearningprogress");
 jest.mock("src/models/data-models/studentprogress");
@@ -40,6 +42,7 @@ const mockedPractices = lessonpractices as unknown as { findAll: jest.Mock };
 const mockedPracticeQuestions = lessonpracticequestions as unknown as { findAll: jest.Mock };
 const mockedQuizQuestions = lessonquizquestions as unknown as { findAll: jest.Mock };
 const mockedQuizzes = lessonquizzes as unknown as { findAll: jest.Mock };
+const mockedLevelQuizQuestions = levelquizquestions as unknown as { findAll: jest.Mock };
 const mockedLearningProgress = studentlearningprogress as unknown as { findAll: jest.Mock };
 const mockedStudentProgress = studentprogress as unknown as { findAll: jest.Mock };
 const mockedStudents = students as unknown as { findOne: jest.Mock };
@@ -48,6 +51,8 @@ beforeEach(() => {
   // Backs LessonBusiness.getstudent, which every entry point below calls
   // first (students.findOne({ where: { schooluserid } })).
   mockedStudents.findOne.mockResolvedValue({ studentid: STUDENTID });
+  // No module quiz unless a test sets one up.
+  mockedLevelQuizQuestions.findAll.mockResolvedValue([]);
 });
 
 afterEach(() => {
@@ -326,5 +331,98 @@ describe("ActivityProgressBusiness.getlessonactivitiesprogress (single-lesson en
         },
       ],
     });
+  });
+});
+
+describe("ActivityProgressBusiness.getlevelactivitiesprogress: module quiz", () => {
+  type Row = { studentid: string; progresstype: number; studentprogressreferenceid: string; resultpercentage: number };
+  type QRow = { levelid: string; levelquizquestionstatus: boolean };
+
+  // Honour the where clause the way the database would, so a query that
+  // forgets the student, the type or the level reads the wrong rows.
+  const setup = (progressrows: Row[], questionrows: QRow[]) => {
+    mockedLessons.findAll.mockResolvedValue([]);
+    mockedStudentProgress.findAll.mockImplementation(async ({ where }: any) =>
+      progressrows.filter(
+        (r) =>
+          (where.studentid === undefined || r.studentid === where.studentid) &&
+          (where.progresstype === undefined || r.progresstype === where.progresstype) &&
+          (where.studentprogressreferenceid === undefined ||
+            r.studentprogressreferenceid === where.studentprogressreferenceid)
+      )
+    );
+    mockedLevelQuizQuestions.findAll.mockImplementation(async ({ where }: any) =>
+      questionrows.filter(
+        (q) => q.levelid === where.levelid && q.levelquizquestionstatus === where.levelquizquestionstatus
+      )
+    );
+  };
+  const attempt = (pct: number, over: Partial<Row> = {}): Row => ({
+    studentid: STUDENTID,
+    progresstype: Progress.LEVELQUIZ,
+    studentprogressreferenceid: "level-km",
+    resultpercentage: pct,
+    ...over,
+  });
+  const on = (n: number): QRow[] =>
+    Array.from({ length: n }, () => ({ levelid: "level-km", levelquizquestionstatus: true }));
+  const run = () => new ActivityProgressBusiness().getlevelactivitiesprogress("level-km", user);
+
+  it("is null when the level has no module quiz question", async () => {
+    setup([], []);
+    expect((await run()).levelquiz).toBeNull();
+  });
+
+  it("is null when every module quiz question is switched off", async () => {
+    setup([], [{ levelid: "level-km", levelquizquestionstatus: false }]);
+    expect((await run()).levelquiz).toBeNull();
+  });
+
+  it("counts only switched-on questions", async () => {
+    setup([], [...on(3), { levelid: "level-km", levelquizquestionstatus: false }]);
+    expect((await run()).levelquiz?.question_count).toBe(3);
+  });
+
+  it("is todo with no attempts when never attempted", async () => {
+    setup([], on(2));
+    expect((await run()).levelquiz).toEqual({ status: "todo", attempts: 0, best_percentage: null, question_count: 2 });
+  });
+
+  it("is inProgress below the pass mark", async () => {
+    setup([attempt(60)], on(2));
+    expect((await run()).levelquiz).toEqual({ status: "inProgress", attempts: 1, best_percentage: 60, question_count: 2 });
+  });
+
+  it("is done at the pass mark exactly", async () => {
+    setup([attempt(80)], on(1));
+    expect((await run()).levelquiz?.status).toBe("done");
+  });
+
+  it("is done with the best result after a fail then a pass", async () => {
+    setup([attempt(60), attempt(90)], on(2));
+    expect((await run()).levelquiz).toEqual({ status: "done", attempts: 2, best_percentage: 90, question_count: 2 });
+  });
+
+  const untouched = { status: "todo", attempts: 0, best_percentage: null, question_count: 2 };
+
+  it("ignores another student's passing rows", async () => {
+    setup([attempt(100, { studentid: "student-ស្រីនាង" })], on(2));
+    expect((await run()).levelquiz).toEqual(untouched);
+  });
+
+  it("ignores a passing lesson quiz row with the same reference id", async () => {
+    setup([attempt(100, { progresstype: Progress.LESSONQUIZ })], on(2));
+    expect((await run()).levelquiz).toEqual(untouched);
+  });
+
+  it("ignores a passing row for another level", async () => {
+    setup([attempt(100, { studentprogressreferenceid: "level-other" })], on(2));
+    expect((await run()).levelquiz).toEqual(untouched);
+  });
+
+  it("leaves the existing fields unchanged", async () => {
+    setup([], on(1));
+    const result = await run();
+    expect(result).toMatchObject({ levelid: "level-km", pass_percentage: 80, lessons: [] });
   });
 });

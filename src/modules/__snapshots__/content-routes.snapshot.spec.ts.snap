@@ -239,6 +239,7 @@ exports[`the content routes without the translations header GET lesson/level/:le
       },
     ],
     "levelid": "lv1",
+    "levelquiz": null,
     "pass_percentage": 80,
   },
   "error": false,

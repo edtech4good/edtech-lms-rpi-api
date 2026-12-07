@@ -5,6 +5,7 @@ import { lessonpractices } from "src/models/data-models/lessonpractices";
 import { lessonpracticequestions } from "src/models/data-models/lessonpracticequestions";
 import { lessonquizquestions } from "src/models/data-models/lessonquizquestions";
 import { lessonquizzes } from "src/models/data-models/lessonquizzes";
+import { levelquizquestions } from "src/models/data-models/levelquizquestions";
 import { studentlearningprogress } from "src/models/data-models/studentlearningprogress";
 import { studentprogress } from "src/models/data-models/studentprogress";
 import { Progress } from "src/models/enums/progress.enum";
@@ -83,11 +84,15 @@ export class ActivityProgressBusiness {
     });
 
     const lessonids = levellessons.map((lesson) => lesson.lessonid);
-    const bylesson = await this.getactivitiesprogressforlessons(lessonids, student.studentid);
+    const [bylesson, levelquiz] = await Promise.all([
+      this.getactivitiesprogressforlessons(lessonids, student.studentid),
+      this.buildlevelquizprogress(levelid, student.studentid),
+    ]);
 
     return {
       levelid,
       pass_percentage: COMPLETED_PERCENTAGE,
+      levelquiz,
       lessons: levellessons.map((lesson) => {
         const activities = bylesson.get(lesson.lessonid) ?? {
           learnings: [],
@@ -259,6 +264,52 @@ export class ActivityProgressBusiness {
         question_count: questioncountbyquiz.get(quiz.lessonquizid) ?? 0,
       };
     });
+  };
+
+  /**
+   * The module (level) quiz's status for one student: null when the level has
+   * no switched-on module quiz question, otherwise the same shape and the
+   * same status rule as a lesson quiz (best result at or above
+   * COMPLETED_PERCENTAGE is done, any attempt below it is inProgress, none is
+   * todo). Rows are the student's LEVELQUIZ results, which reference the
+   * level id. Like the lesson quiz, the status does not look at `verified`.
+   */
+  private buildlevelquizprogress = async (
+    levelid: string,
+    studentid: string
+  ): Promise<AttemptActivityProgress | null> => {
+    const [attempts, questions] = await Promise.all([
+      studentprogress.findAll({
+        where: {
+          studentid,
+          progresstype: Progress.LEVELQUIZ,
+          studentprogressreferenceid: levelid,
+        },
+        attributes: ["studentprogressreferenceid", "resultpercentage"],
+      }),
+      levelquizquestions.findAll({
+        where: { levelid, levelquizquestionstatus: true },
+        attributes: ["levelid"],
+      }),
+    ]);
+    if (questions.length === 0) return null;
+
+    const results = attempts.map((attempt) => Number(attempt.resultpercentage));
+    const attemptcount = results.length;
+    const best_percentage =
+      attemptcount === 0 ? null : Number(Math.max(...results).toFixed(2));
+    const status: ActivityStatus =
+      best_percentage !== null && best_percentage >= COMPLETED_PERCENTAGE
+        ? "done"
+        : attemptcount > 0
+        ? "inProgress"
+        : "todo";
+    return {
+      status,
+      attempts: attemptcount,
+      best_percentage,
+      question_count: questions.length,
+    };
   };
 
   private buildpracticesprogress = async (
