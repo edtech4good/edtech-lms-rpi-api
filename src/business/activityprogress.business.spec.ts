@@ -345,9 +345,10 @@ describe("ActivityProgressBusiness.getlevelactivitiesprogress: module quiz", () 
     mockedStudentProgress.findAll.mockImplementation(async ({ where }: any) =>
       progressrows.filter(
         (r) =>
-          r.studentid === where.studentid &&
-          r.progresstype === where.progresstype &&
-          r.studentprogressreferenceid === where.studentprogressreferenceid
+          (where.studentid === undefined || r.studentid === where.studentid) &&
+          (where.progresstype === undefined || r.progresstype === where.progresstype) &&
+          (where.studentprogressreferenceid === undefined ||
+            r.studentprogressreferenceid === where.studentprogressreferenceid)
       )
     );
     mockedLevelQuizQuestions.findAll.mockImplementation(async ({ where }: any) =>
@@ -402,16 +403,21 @@ describe("ActivityProgressBusiness.getlevelactivitiesprogress: module quiz", () 
     expect((await run()).levelquiz).toEqual({ status: "done", attempts: 2, best_percentage: 90, question_count: 2 });
   });
 
-  it("ignores another student's rows, other quiz types and other levels", async () => {
-    setup(
-      [
-        attempt(100, { studentid: "student-ស្រីនាង" }),
-        attempt(100, { progresstype: Progress.LESSONQUIZ }),
-        attempt(100, { studentprogressreferenceid: "level-other" }),
-      ],
-      on(2)
-    );
-    expect((await run()).levelquiz).toEqual({ status: "todo", attempts: 0, best_percentage: null, question_count: 2 });
+  const untouched = { status: "todo", attempts: 0, best_percentage: null, question_count: 2 };
+
+  it("ignores another student's passing rows", async () => {
+    setup([attempt(100, { studentid: "student-ស្រីនាង" })], on(2));
+    expect((await run()).levelquiz).toEqual(untouched);
+  });
+
+  it("ignores a passing lesson quiz row with the same reference id", async () => {
+    setup([attempt(100, { progresstype: Progress.LESSONQUIZ })], on(2));
+    expect((await run()).levelquiz).toEqual(untouched);
+  });
+
+  it("ignores a passing row for another level", async () => {
+    setup([attempt(100, { studentprogressreferenceid: "level-other" })], on(2));
+    expect((await run()).levelquiz).toEqual(untouched);
   });
 
   it("leaves the existing fields unchanged", async () => {
