@@ -140,7 +140,7 @@ export class ResultBusiness {
         return progress
     }
 
-    createlevelquizprogress = async (progress: any, level: levels, user: Token) => {
+    createlevelquizprogress = async (progress: any, level: levels, user: Token, passrule = false) => {
         const { actualanswers } = progress;
         const tempprogress = { ...progress };
         // tempprogress.endtime = new Date();
@@ -152,33 +152,69 @@ export class ResultBusiness {
         tempprogress.resultpercentage = progress.passpercentage;
         tempprogress.actualanswers = undefined;
         tempprogress.scores = this.calculatescore(progress.passpercentage);
+        // As for the lesson quiz: an omitted starttime must not reach findOrCreate's `where` as undefined.
+        tempprogress.starttime = tempprogress.starttime ?? new Date();
         const hasTried = await this.hasTried(user, progress?.studentprogressreferenceid);
         // get old points to adjust points
         const oldpoints = await this.getoldpoints(user.studentid, progress?.studentprogressreferenceid, progress.points) ?? null;
+        // Rule on (as for the lesson quiz): a failed attempt dated before the newest stored attempt earns nothing and the
+        // credit the quiz holds comes from the newer row, so it moves no points (the row is still saved).
+        let staleattempt = false;
+        if (passrule && !progress.ispass) {
+            const newest = await this.getnewestattempt(user.studentid, progress?.studentprogressreferenceid);
+            staleattempt = !!newest && new Date(newest.starttime).getTime() > new Date(tempprogress.starttime).getTime();
+        }
+        const natural = {
+            studentid: tempprogress.studentid,
+            studentprogressreferenceid: tempprogress.studentprogressreferenceid,
+            starttime: tempprogress.starttime,
+        };
         const tnx = await dbinstance.getdbinstance().transaction();
         let result: studentprogress;
+        let created: boolean;
         const lessonbusiness = new LessonBusiness();
         try {
-            result = await studentprogress.create({
-                ...tempprogress,
-            }, {transaction: tnx});
-            await insertquestion(
-                result.studentprogressid,
-                actualanswers,
-                'levelquizquestionid',
-                tnx
-            );
-            if(!hasTried || oldpoints !== null) {
-                await lessonbusiness.updateLevelQuizReward(user, level, oldpoints, tnx, tempprogress.starttime)
+            // findOrCreate on the (studentid, studentprogressreferenceid, starttime) natural key, as for the lesson quiz,
+            // so a resent result returns the existing row instead of failing on the unique key.
+            [result, created] = await studentprogress.findOrCreate({
+                where: natural,
+                defaults: { ...tempprogress },
+                transaction: tnx,
+            });
+            if (created) {
+                await insertquestion(
+                    result.studentprogressid,
+                    actualanswers,
+                    'levelquizquestionid',
+                    tnx
+                );
+                if(!staleattempt && (!hasTried || oldpoints !== null)) {
+                    // Rule on: the module is credited what the attempt earned (0 for a fail); rule off: the quiz's points, as before.
+                    await lessonbusiness.updateLevelQuizReward(user, level, oldpoints, tnx, tempprogress.starttime, passrule ? progress.points : undefined)
+                }
             }
             await lessonbusiness.setstudentactive(user, progress.studentprogressreferenceid, 4, tnx, tempprogress.starttime);
             await tnx.commit();
         } catch(err: any) {
             await tnx.rollback();
-            throw err;
+            // Two in-flight requests racing on the same submission: the unique key did its job, so read the winner's row.
+            if (err instanceof UniqueConstraintError) {
+                const existing = await studentprogress.findOne({ where: natural });
+                if (existing) {
+                    result = existing;
+                    created = false;
+                } else {
+                    throw err;
+                }
+            } else {
+                throw err;
+            }
         }
-        await lessonbusiness.addstudentlevelquizscores(user, level, tempprogress.starttime ?? new Date(),  tempprogress.scores);
-        await lessonbusiness.updateuserdailypointsBylevelquiz(level.levelid, user, tempprogress.starttime ?? new Date());
+        if (created) {
+            // Only score a fresh save: a replay must not double-count.
+            await lessonbusiness.addstudentlevelquizscores(user, level, tempprogress.starttime, tempprogress.scores);
+        }
+        await lessonbusiness.updateuserdailypointsBylevelquiz(level.levelid, user, tempprogress.starttime);
         return result;
     };
 

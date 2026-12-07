@@ -311,13 +311,18 @@ export class ResultController {
   async savelevelquizresult(@Param('levelid') levelid: string, @Body() result: LevelQuizResultBody, @User() user: Token): Promise<ResponseBoolean> {
     const rb = new ResultBusiness();
     const lessonbusiness = new LessonBusiness();
+    // The same per-organisation rule as the lesson quiz (settingsconfig.requireLessonQuizPass, off unless strictly true), read once per submission.
+    const passrule = await lessonQuizPassRequired(user);
     const counted = await rb.ispass(user.studentid || "", levelid);
     // As for the lesson quiz: a pass that is not marked by the server holds the credit but does not stop the attempt being stored.
     const heldunverified = gradingMode() === "enforce" && counted && !(await rb.hasverifiedpass(user.studentid || "", levelid));
     let credit: { points: number; fullpoints: number } | null | undefined;
     if (counted) {
       const levelquiz = await lessonbusiness.getlevelquiz(levelid);
-      const oldpoints = await rb.getoldpoints(user.studentid, levelquiz.levelid, levelquiz.quiz_points) ?? null;
+      // Rule on: the credit this quiz already holds is the pass row's, not that of the newest row (as for the lesson quiz).
+      const oldpoints = (passrule
+        ? await rb.getpassoldpoints(user.studentid, levelquiz.levelid, levelquiz.quiz_points)
+        : await rb.getoldpoints(user.studentid, levelquiz.levelid, levelquiz.quiz_points)) ?? null;
       const tnx = await dbinstance.getdbinstance().transaction();
       try {
         credit = await rb.updateLevelQuizPoints(levelquiz, user, tnx);
@@ -372,6 +377,9 @@ export class ResultController {
     // lesson-quiz route above for why shadow must not be gated on it).
     const ispass = mode === "enforce" && requireGradedAnswers() && !graded.verified ? false : score.ispass;
     const { userpoints, fullpoints, level} = await lessonbusiness.calculateLevelQuizScore(levelid, correct);
+    // Rule on: an attempt that does not pass (by the gated `ispass` above) is stored with 0 points; a pass earns
+    // the quiz's points. The attempt is saved either way. Rule off: the points are exactly as before.
+    const quizpoints = lessonQuizAttemptPoints(passrule, ispass, userpoints);
     const progress = {
       studentid: user.studentid,
       starttime: result.starttime,
@@ -381,7 +389,7 @@ export class ResultController {
       actualanswers: JSON.stringify(data),
       studentprogressreferenceid: levelid,
       marks: score.marks,
-      points: userpoints,
+      points: quizpoints,
       fullpoints,
       verified: graded.verified,
     };
@@ -390,7 +398,7 @@ export class ResultController {
       await lessonbusiness.updateuserdailypointsBylevelquiz(levelid, user, result.starttime);
       return { data: true, error: false };
     }
-    await rb.createlevelquizprogress(progress, level, user);
+    await rb.createlevelquizprogress(progress, level, user, passrule);
     Logger.info(`<${user.studentfirstname}> submits a level quiz <${levelid}>`, {logaccesstype: LOGTYPE.SUBMITLEVELQUIZ, userid: user.schooluserid});
     return {
       data: true,
