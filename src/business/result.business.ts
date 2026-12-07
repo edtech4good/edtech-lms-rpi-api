@@ -140,7 +140,7 @@ export class ResultBusiness {
         return progress
     }
 
-    createlevelquizprogress = async (progress: any, level: levels, user: Token) => {
+    createlevelquizprogress = async (progress: any, level: levels, user: Token, passrule = false) => {
         const { actualanswers } = progress;
         const tempprogress = { ...progress };
         // tempprogress.endtime = new Date();
@@ -155,6 +155,13 @@ export class ResultBusiness {
         const hasTried = await this.hasTried(user, progress?.studentprogressreferenceid);
         // get old points to adjust points
         const oldpoints = await this.getoldpoints(user.studentid, progress?.studentprogressreferenceid, progress.points) ?? null;
+        // Rule on (as for the lesson quiz): a failed attempt dated before the newest stored attempt earns nothing and the
+        // credit the quiz holds comes from the newer row, so it moves no points (the row is still saved).
+        let staleattempt = false;
+        if (passrule && !progress.ispass) {
+            const newest = await this.getnewestattempt(user.studentid, progress?.studentprogressreferenceid);
+            staleattempt = !!newest && tempprogress.starttime != null && new Date(newest.starttime).getTime() > new Date(tempprogress.starttime).getTime();
+        }
         const tnx = await dbinstance.getdbinstance().transaction();
         let result: studentprogress;
         const lessonbusiness = new LessonBusiness();
@@ -168,8 +175,9 @@ export class ResultBusiness {
                 'levelquizquestionid',
                 tnx
             );
-            if(!hasTried || oldpoints !== null) {
-                await lessonbusiness.updateLevelQuizReward(user, level, oldpoints, tnx, tempprogress.starttime)
+            if(!staleattempt && (!hasTried || oldpoints !== null)) {
+                // Rule on: the module is credited what the attempt earned (0 for a fail); rule off: the quiz's points, as before.
+                await lessonbusiness.updateLevelQuizReward(user, level, oldpoints, tnx, tempprogress.starttime, passrule ? progress.points : undefined)
             }
             await lessonbusiness.setstudentactive(user, progress.studentprogressreferenceid, 4, tnx, tempprogress.starttime);
             await tnx.commit();

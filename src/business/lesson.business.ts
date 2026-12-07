@@ -597,10 +597,12 @@ export class LessonBusiness {
     }
   };
 
-  updateLevelQuizReward = async (user: Token, level: levels, oldpoints: number | null = null, transaction: Transaction, currentdate: Date) => {
-    let points = level.quiz_points ?? 0;
+  /** `earnedpoints` is what the attempt earned when that is not the quiz's own points (a failed attempt under the quiz-pass rule earns 0); omitted, the quiz's points. */
+  updateLevelQuizReward = async (user: Token, level: levels, oldpoints: number | null = null, transaction: Transaction, currentdate: Date, earnedpoints?: number) => {
+    const base = earnedpoints ?? level.quiz_points;
+    let points = base ?? 0;
     if(oldpoints) {
-      points = level.quiz_points - oldpoints;
+      points = base - oldpoints;
     }
     const levelprogress = await studentlevelsprogress.findOne({
       where: { levelid: level.levelid, studentid: user.studentid },
