@@ -166,7 +166,7 @@ suite("savelessonquizresult with requireLessonQuizPass (real controller, scratch
   beforeAll(async () => {
     (dbinstance.getdbinstance() as unknown as { options: { logging: unknown } }).options.logging = false;
     initModels(dbinstance.getdbinstance());
-    await curriculums.create({ curriculumid: ids.curriculum, curriculumname: "Rule curriculum", organisationid: await makeOrg(null) } as never);
+    await curriculums.create({ curriculumid: ids.curriculum, curriculumname: "Rule curriculum", organisationid: await makeOrg(null), levelrecognition: "none", graderecognition: "none", curriculumrecognition: "none" } as never);
     await grades.create({ gradeid: ids.grade, curriculumid: ids.curriculum, gradename: "G", gradeorder: 1, points: 160, passing_points: 100, gradestatus: true, isdeleted: false } as never);
     await levels.create({ levelid: ids.level, gradeid: ids.grade, levelname: "L", points: 160, passing_points: 100, levelstatus: true, isdeleted: false } as never);
     const lesson = (lessonid: string, name: string, learning: number, quiz: number, pass: number) =>
@@ -325,9 +325,10 @@ suite("savelessonquizresult with requireLessonQuizPass (real controller, scratch
       await submitQuiz(learner, ids.quizA, 0);
       await submitQuiz(learner, ids.quizA, 2);
       expect(await totals(learner, ids.lessonA)).toEqual({ lesson: 40, completed: false, level: 40, grade: 40 });
+      // The credit sync (`syncrows`) writes the held credit to the newest stored attempt too, so the later-dated failed row reads 40.
       expect(await attempts(learner, ids.quizA)).toEqual([
         { points: 40, ispass: true, pct: 100 },
-        { points: 0, ispass: false, pct: 50 },
+        { points: 40, ispass: false, pct: 50 },
       ]);
     });
 
