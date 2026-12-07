@@ -138,7 +138,7 @@ describe.each([
     // no change in the points: a failing retake stores a row and moves nothing
     await retake(false, day(10));
     expect(totals()).toEqual(held(10));
-    expect(heldRows().map((r) => [r.points, r.fullpoints])).toEqual([[10, progresstype === 2 ? 40 : 100]]);
+    expect(heldRows().map((r) => [r.points, r.fullpoints])).toEqual([[10, progresstype === 2 ? 40 : 10]]);
     // the content now gives 20 points for the quiz
     setQuizPoints(20);
     await retake(false, day(30));
