@@ -87,17 +87,19 @@ export class QuestionController {
   @HttpCode(HttpStatus.OK)
   async getlevelquestion(
     @Param('levelid') levelid: string,
-    @User() user: Token
+    @User() user: Token,
+    @Headers(CONTENT_TRANSLATIONS_HEADER.toLowerCase()) translationsheader?: string,
   ): Promise<any> {
-    const question = await new QuestionBusiness().getlevelquestions(levelid);
+    const translations = ContentTranslations.from(translationsheader, user);
+    const question = await new QuestionBusiness().getlevelquestions(levelid, translations);
     if (!question) {
       throw new ApiError(ErrorCode.NOT_FOUND);
     }
     Logger.info(`<${user.schoolusername}> get level quiz <${levelid}>`, {logaccesstype: LOGTYPE.GETLEVELQUIZ, userid: user.schooluserid});
-    return {
+    return withContentLanguage(translations, {
       data: question,
       error: false,
-    };
+    });
   }
 
   @Get('practice/:lessonpracticeid')

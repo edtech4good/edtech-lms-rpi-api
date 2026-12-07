@@ -199,7 +199,7 @@ export class QuestionBusiness {
         }
         return null;
     };
-    getlevelquestions = async (levelid: string) => {
+    getlevelquestions = async (levelid: string, translations?: ContentTranslations) => {
         levels.hasMany(levelquizquestions, {
             foreignKey: 'levelid',
             sourceKey: 'levelid',
@@ -240,6 +240,8 @@ export class QuestionBusiness {
         });
         if (question) {
             let questionobject: any = question.get({ plain: true });
+            // The translations are of the questions, which hang from each attach row (plain objects here)
+            await translations?.decorate("questions", questionobject.levelquizquestions.map((x: any) => x.question));
             questionobject = {
                 ...questionobject,
                 learningpath: [
