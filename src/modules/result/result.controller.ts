@@ -22,6 +22,7 @@ import { Logger, gradingMode, requireGradedAnswers } from "src/config";
 import { User } from "src/decorators/user.decorator";
 import { AccessGuard } from "src/guards/access.guard";
 import { ContentAccessGuard } from "src/guards/content-access.guard";
+import { LearnerOnlyGuard } from "src/guards/learner-only.guard";
 import { SchemaValidationInterceptor } from "src/interceptors";
 import { TokenType } from "src/models/enums";
 import { LOGTYPE } from "src/models/enums/logaccess.enum";
@@ -54,7 +55,8 @@ import { lessonQuizAttemptPoints, lessonQuizPassRequired } from "src/business/le
 export class ResultController {
   @Post('lesson/practice/:lessonpracticeid')
   @OrgPolicy("learner", { note: "A submission for content outside the caller's scope writes nothing.", enforcedBy: "src/modules/org-boundary.leak.spec.ts" })
-  @UseGuards(ContentAccessGuard("lessonpractice", "lessonpracticeid"))
+  @UseGuards(LearnerOnlyGuard, ContentAccessGuard("lessonpractice", "lessonpracticeid"))
+  @ApiResponse({ status: 403, description: "Results are taken from learners only" })
   @ApiResponse({
     status: 200,
     description: 'Lesson practice result saved successfully',
@@ -161,7 +163,8 @@ export class ResultController {
 
   @Post('lesson/quiz/:lessonquizid')
   @OrgPolicy("learner", { note: "A submission for content outside the caller's scope writes nothing.", enforcedBy: "src/modules/org-boundary.leak.spec.ts" })
-  @UseGuards(ContentAccessGuard("lessonquiz", "lessonquizid"))
+  @UseGuards(LearnerOnlyGuard, ContentAccessGuard("lessonquiz", "lessonquizid"))
+  @ApiResponse({ status: 403, description: "Results are taken from learners only" })
   @ApiResponse({
     status: 200,
     description: 'Lesson quiz Result saved successfully',
@@ -289,7 +292,8 @@ export class ResultController {
 
   @Post('level/quiz/:levelid')
   @OrgPolicy("learner", { note: "A submission for content outside the caller's scope writes nothing.", enforcedBy: "src/modules/org-boundary.leak.spec.ts" })
-  @UseGuards(ContentAccessGuard("level", "levelid"))
+  @UseGuards(LearnerOnlyGuard, ContentAccessGuard("level", "levelid"))
+  @ApiResponse({ status: 403, description: "Results are taken from learners only" })
   @ApiResponse({
     status: 200,
     description: 'Level quiz Result saved successfully',
@@ -408,7 +412,8 @@ export class ResultController {
 
   @Post('baseline/question/:curriculumbaselineid')
   @OrgPolicy("learner", { note: "A submission for content outside the caller's scope writes nothing.", enforcedBy: "src/modules/org-boundary.leak.spec.ts" })
-  @UseGuards(ContentAccessGuard("baseline", "curriculumbaselineid"))
+  @UseGuards(LearnerOnlyGuard, ContentAccessGuard("baseline", "curriculumbaselineid"))
+  @ApiResponse({ status: 403, description: "Results are taken from learners only" })
   @ApiResponse({
     status: 200,
     description: 'Level quiz Result saved successfully',

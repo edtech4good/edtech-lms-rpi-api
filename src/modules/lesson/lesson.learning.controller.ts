@@ -29,6 +29,7 @@ import { Logger } from "src/config";
 import { User } from "src/decorators/user.decorator";
 import { AccessGuard } from "src/guards/access.guard";
 import { ContentAccessGuard } from "src/guards/content-access.guard";
+import { LearnerOnlyGuard } from "src/guards/learner-only.guard";
 import { SchemaValidationInterceptor } from "src/interceptors";
 import { TokenType } from "src/models/enums";
 import { LOGTYPE } from "src/models/enums/logaccess.enum";
@@ -56,7 +57,8 @@ import { LessonPlanResponse } from "./models/LessonPlan";
 export class LessonLearningController {
   @Post("learning/:lessonlearningid/progress")
   @OrgPolicy("learner", { enforcedBy: "src/modules/org-boundary.leak.spec.ts" })
-  @UseGuards(ContentAccessGuard("lessonlearning", "lessonlearningid"))
+  @UseGuards(LearnerOnlyGuard, ContentAccessGuard("lessonlearning", "lessonlearningid"))
+  @ApiResponse({ status: 403, description: "Results are taken from learners only" })
   @ApiResponse({
     status: 200,
     description: "Lesson learning progress updated successfully",
