@@ -58,6 +58,7 @@ import { ResultController } from "src/modules/result/result.controller";
 import { SchoolController } from "src/modules/school/school.controller";
 import { StudentController } from "src/modules/student/student.controller";
 import { TeacherController } from "src/modules/teachers/teacher.controller";
+import { TeacherModule } from "src/modules/teachers/teacher.module";
 import { JwtAccessStrategy } from "src/services/auth.strategy";
 import { dbinstance } from "src/services/dbservice";
 import { stubCalls, stubLog } from "src/test-support/stub-business";
@@ -588,9 +589,11 @@ beforeAll(async () => {
   initModels(sequelize);
   setuprelationshipforreport(sequelize);
   const moduleRef = await Test.createTestingModule({
+    // the teacher routes come with their module, which says how their answers may be cached
+    imports: [TeacherModule],
     controllers: [
       AccessController, CurriculumController, GradeController, ImportController, LessonController, LessonLearningController, LevelController,
-      QuestionController, ReportController, ResultController, SchoolController, StudentController, TeacherController,
+      QuestionController, ReportController, ResultController, SchoolController, StudentController,
     ],
     providers: [JwtAccessStrategy],
   }).compile();
@@ -1583,6 +1586,55 @@ describe("teacher routes: only the learners of the token's school", () => {
       await bothStaffRefused(check, "get", `/teacher/studentinfo?studentid=${ST_X1}`);
       expect(failures).toEqual([]);
     })());
+
+  // ---- HTTP caches: devices are shared, so no answer of these routes is kept ------------------------------------
+
+  /** The GET routes under /teacher, as the application registered them: a new one is here without being listed. */
+  const teacherGets = (): string[] => {
+    const stack = app.getHttpAdapter().getInstance()._router.stack as Array<{ route?: { path: string; methods: Record<string, boolean> } }>;
+    // a middleware for a route is registered as that route too, so a path can come twice
+    return [...new Set(stack.flatMap(({ route }) => (route && route.methods.get && route.path.startsWith("/teacher/") ? [route.path] : [])))];
+  };
+  const withIds = (route: string, ids: (name: string) => string) => route.replace(/:(\w+)/g, (_, name: string) => ids(name));
+  const cacheHeader = async (path: string, auth: Auth = X_TEACHER) => {
+    const r = await send("get", path, auth);
+    return [r.status, r.headers["cache-control"]];
+  };
+
+  it("every GET route under /teacher answers with Cache-Control: no-store", async () => {
+    seedQuizzes();
+    const own: Record<string, string> = { studentid: ST_X1, standardid: CLS_X, levelid: T_X1.level, lessonid: T_X1.lesson };
+    const routes = teacherGets();
+    expect(routes.length).toBeGreaterThanOrEqual(16);
+    const got: unknown[] = [];
+    for (const route of routes) got.push([route, ...(await cacheHeader(withIds(route, (name) => own[name])))]);
+    expect(got).toStrictEqual(routes.map((route) => [route, 200, "no-store"]));
+  });
+
+  it("every GET route under /teacher with an id in its path says it too when the id names nothing", async () => {
+    const routes = teacherGets().filter((route) => route.includes(":"));
+    expect(routes.length).toBeGreaterThanOrEqual(9);
+    const got: unknown[] = [];
+    for (const route of routes) got.push([route, ...(await cacheHeader(withIds(route, () => NOWHERE)))]);
+    // the statistics routes answer an unknown learner with a 400, the pages with the 404 of what is not there
+    expect(got).toStrictEqual(routes.map((route) => [route, route.startsWith("/teacher/stats/") ? 400 : 404, "no-store"]));
+  });
+
+  it("every GET route under /teacher says it too when the caller is refused: no token, or a learner's", async () => {
+    const routes = teacherGets();
+    expect(routes.length).toBeGreaterThanOrEqual(16);
+    const got: unknown[] = [];
+    for (const route of routes) {
+      const path = withIds(route, () => NOWHERE);
+      const unsigned = await request(app.getHttpServer()).get(path);
+      got.push([route, unsigned.status, unsigned.headers["cache-control"], ...(await cacheHeader(path, X_LEARNER))]);
+    }
+    expect(got).toStrictEqual(routes.map((route) => [route, 401, "no-store", 403, "no-store"]));
+  });
+
+  it("a route that is not under /teacher does not say it", async () => {
+    expect(await cacheHeader("/curriculum")).toStrictEqual([200, undefined]);
+  });
 });
 
 // ---------------------------------------------------------------------------------------------------------
