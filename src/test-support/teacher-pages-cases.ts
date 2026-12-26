@@ -112,13 +112,13 @@ const ENGLISH: LearnerKey[] = CLASS_K2.filter((key) => key !== "blank");
 
 const result = (key: LearnerKey, tries: number, best: number, passed: boolean, lasttry: Date) => ({ studentid: STUDENT[key], tries, best, passed, lasttry: iso(lasttry) });
 
-// quiz 1: busy 50, 80, 90; stuck 10, 20, 30; repeat 20, 60
+// quiz 1: busy 50, 80, 90; stuck 10, 20, 30; repeat 20, 61
 const quiz1 = {
   tried: 3,
   passed: 1,
-  average: 60, // (90 + 30 + 60) / 3
+  average: 60.33, // (90 + 30 + 61) / 3, two decimals
   hard: true, // 3 tried, 2 not passed: 2 * 3 >= 3
-  results: [result("busy", 3, 90, true, at(15)), result("stuck", 3, 30, false, at(13, 9)), result("repeat", 2, 60, false, at(16))],
+  results: [result("busy", 3, 90, true, at(15)), result("stuck", 3, 30, false, at(13, 9)), result("repeat", 2, 61, false, at(16))],
 };
 // quiz 2: busy 100, 100; stuck 0; repeat 10, 80, 30
 const quiz2 = {

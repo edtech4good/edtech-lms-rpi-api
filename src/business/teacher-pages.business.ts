@@ -741,14 +741,12 @@ export class TeacherPagesBusiness {
   getclasslesson = async (user: Token, standardid: string, lessonid: string, translations?: ContentTranslations, now: Date = new Date()) => {
     const school = await schoolOf(user);
     const klass = await classOfSchool(school, standardid);
-    const lesson = await lessons.findOne({ where: { lessonid, lessonstatus: true, isdeleted: false }, attributes: ["lessonid", "levelid"] });
+    const lesson = await lessons.findOne({ where: { lessonid, lessonstatus: true, isdeleted: false }, attributes: ["lessonid", "levelid", "lessonname", "lessonorder"] });
     if (!lesson) throw notFound();
     const { level, curriculum } = await liveModule(lesson.levelid);
     const learners = await takersOf(school, klass, curriculum.curriculumid);
     const content = await loadQuizContent([level.levelid]);
-    const row = lessonsOfLevel(content, level.levelid).find((l) => lower(l.lessonid) === lower(lesson.lessonid));
-    if (!row) throw notFound();
-    const quizRows = quizzesOfLesson(content, row.lessonid);
+    const quizRows = quizzesOfLesson(content, lesson.lessonid);
     const tries = triesByLearner(await readTries(learners.map((l) => l.studentid), quizRows.map((q) => q.lessonquizid)));
     const takers = new Map(quizRows.map((q) => [lower(q.lessonquizid), quizOfTakers(learners, tries, quizKey(Progress.LESSONQUIZ, q.lessonquizid), now)]));
     const attached: Attached[] = quizRows.length
@@ -765,7 +763,7 @@ export class TeacherPagesBusiness {
       asof: now.toISOString(),
       class: klass,
       level: names.level(level),
-      lesson: names.lesson(row) as LessonName | null,
+      lesson: names.lesson(lesson) as LessonName | null,
       learners: learners.map(person),
       quizzes: quizRows.map((q) => {
         const { results } = takers.get(lower(q.lessonquizid)) as TakerQuiz;

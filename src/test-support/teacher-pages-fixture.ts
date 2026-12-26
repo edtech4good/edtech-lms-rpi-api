@@ -371,7 +371,7 @@ export const fixtureRows = (): Record<string, Row[]> => {
     tryRow(S.stuck, 2, QUIZ.q1, 30, at(13, 9), k(3)),
     // the earlier try has the higher id: the start decides which is the latest
     tryRow(S.repeat, 2, QUIZ.q1, 20, at(16, 11), k(5)),
-    tryRow(S.repeat, 2, QUIZ.q1, 60, at(16), k(4)),
+    tryRow(S.repeat, 2, QUIZ.q1, 61, at(16), k(4)),
     // quiz 2
     tryRow(S.busy, 2, QUIZ.q2, 100, at(1, 13)),
     tryRow(S.busy, 2, QUIZ.q2, 100, at(16, 8)),
