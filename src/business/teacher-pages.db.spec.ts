@@ -1,3 +1,4 @@
+import { StudentBusiness } from "src/business/student.business";
 import { Config } from "src/config";
 import { contenttranslations } from "src/models/data-models/contenttranslations";
 import { curriculums } from "src/models/data-models/curriculums";
@@ -25,7 +26,7 @@ import { studentprogressquestions } from "src/models/data-models/studentprogress
 import { students } from "src/models/data-models/students";
 import { dbinstance } from "src/services/dbservice";
 import { teacherPagesCases } from "src/test-support/teacher-pages-cases";
-import { fixtureRows } from "src/test-support/teacher-pages-fixture";
+import { at, CLASS, fixtureRows, GRADE, LESSON, LEVEL, QUIZ, SCHOOL, STUDENT } from "src/test-support/teacher-pages-fixture";
 
 /**
  * The cases of teacher-pages.spec.ts on a real MySQL schema: the same rows, the same expected answers. Dates, grouped
@@ -120,4 +121,28 @@ suite("the teacher pages on MySQL", () => {
     },
     insert,
   }));
+
+  it("the two older teacher routes answer with the fields a teacher page shows", async () => {
+    // the statistics are of the latest passed lesson: mark one try of quiz 2 as passed
+    await studentprogress.update({ ispass: 1 }, { where: { studentid: STUDENT.busy, studentprogressreferenceid: QUIZ.q2, starttime: at(16, 8) } });
+    expect(await new StudentBusiness().getstudentstats(STUDENT.busy)).toStrictEqual([
+      {
+        studentid: STUDENT.busy,
+        studentfirstname: "ចន្ទា",
+        standard: CLASS.k2,
+        lastlogin: at(16, 8),
+        currentlessonname: "Family words",
+        currentlessonorder: 2,
+        currentlessonid: LESSON.l2,
+        currentlevelid: LEVEL.m1,
+        currentlevelname: "Module one",
+        currentlevelorder: 1,
+        currentgradename: "Beginner",
+        currentgradeorder: 1,
+        currentgradeid: GRADE.beginner,
+      },
+    ]);
+    const listed = await new StudentBusiness().getstudentbyschool({ schoolid: SCHOOL.x2 });
+    expect(listed).toStrictEqual([{ studentid: STUDENT.otherschool, studentfirstname: "Theary", standard: CLASS.k2 }]);
+  });
 });

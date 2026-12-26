@@ -1,4 +1,4 @@
-import { meanBy, omit } from "lodash";
+import { meanBy, pick } from "lodash";
 import { Op, QueryTypes, WhereOptions } from "sequelize";
 import { Transaction } from "sequelize/types";
 import { Token } from "src/models/token.model";
@@ -405,6 +405,23 @@ export async function summariseLearnerProgress(
   });
 }
 
+/** The fields of a learner's statistics that a teacher page shows. */
+const TEACHER_STATS_FIELDS = [
+  "studentid",
+  "studentfirstname",
+  "standard",
+  "lastlogin",
+  "currentlessonname",
+  "currentlessonorder",
+  "currentlessonid",
+  "currentlevelid",
+  "currentlevelname",
+  "currentlevelorder",
+  "currentgradename",
+  "currentgradeorder",
+  "currentgradeid",
+];
+
 export class StudentBusiness {
   getstudentbyid = (studentid: string) => {
     return students.findOne({ where: { studentid } });
@@ -418,10 +435,13 @@ export class StudentBusiness {
     if (typeof studentid !== "string" || studentid.length === 0) return false;
     return (await students.count({ where: { studentid, ...studentsOfSchool(school) } })) > 0;
   };
-  getstudentbyschool = (school: SchoolScope) => {
-    return students.findAll({
+  /** The school's learners for the teacher routes, with the fields a teacher page shows. */
+  getstudentbyschool = async (school: SchoolScope) => {
+    const rows = await students.findAll({
       where: studentsOfSchool(school),
+      attributes: ["studentid", "studentfirstname", "standard"],
     });
+    return rows.map(({ studentid, studentfirstname, standard }) => ({ studentid, studentfirstname, standard }));
   };
   getstudentbyschooluserid = (schooluserid: string) => {
     return students.findOne({ where: { schooluserid } });
@@ -518,7 +538,9 @@ export class StudentBusiness {
   getstudentstats = async (studentid: string) => {
     const rows = await dbinstance.getdbinstance().query(
       `SELECT 
-      ss.*,
+      ss.studentid,
+      ss.studentfirstname,
+      ss.standard,
       studentprogress.starttime AS lastlogin,
       lessons.lessonname AS currentlessonname,
       lessons.lessonorder AS currentlessonorder,
@@ -558,10 +580,8 @@ WHERE
     ss.studentid = ? LIMIT 1`,
       { type: QueryTypes.SELECT, raw: true, replacements: [studentid] }
     );
-    // `ss.*` selects every column of students, and a model's default scope does
-    // not apply to raw SQL: leave out the school id, which is not part of this
-    // payload yet (see models/data-models/ownership-scope.ts).
-    return rows.map((row) => omit(row, "schoolid"));
+    // raw SQL has no default scope to hold a column back: the answer names its fields
+    return rows.map((row) => pick(row as Record<string, unknown>, TEACHER_STATS_FIELDS));
   };
 
   getstudentquizstats = (studentid: string) =>
