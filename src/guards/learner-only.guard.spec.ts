@@ -109,7 +109,8 @@ const seed = (isTeacherAccount = false) => {
 };
 
 interface Caller {
-  role?: SchoolRole;
+  /** As a token may carry it: the number, the same as text, or nothing usable. */
+  role?: SchoolRole | number | string | null;
   is_teacher_acc?: boolean;
 }
 const LEARNER: Caller = { role: SchoolRole.STUDENT, is_teacher_acc: false };
@@ -117,6 +118,7 @@ const STAFF: Array<[string, Caller]> = [
   ["a teacher", { role: SchoolRole.TEACHER }],
   ["a school administrator", { role: SchoolRole.ADMIN }],
   ["a super administrator", { role: SchoolRole.SUPERADMIN }],
+  ["a teacher whose role is the text \"3\"", { role: "3" }],
 ];
 const bearer = ({ role, is_teacher_acc }: Caller): string =>
   `Bearer ${sign(
@@ -182,6 +184,9 @@ describe.each(ROUTES)("$name takes what a learner did, from a learner only", (ro
   it.each([
     ["a learner's account for a teacher (is_teacher_acc)", { role: SchoolRole.STUDENT, is_teacher_acc: true }],
     ["a token without a role", { is_teacher_acc: false }],
+    ["a token with the role as the text \"4\"", { role: "4", is_teacher_acc: false }],
+    ["a token with the role null", { role: null, is_teacher_acc: false }],
+    ["a token with the role 0", { role: 0, is_teacher_acc: false }],
   ] as Array<[string, Caller]>)("%s is a learner: the same answer and the same rows", async (_who, caller) => {
     const learner = await submit(route, LEARNER);
     const other = await submit(route, caller);

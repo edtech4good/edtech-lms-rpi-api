@@ -40,8 +40,9 @@ import { Token } from "src/models/token.model";
  *  3. The same routes DO show level A, so none of the above is true only because the route returns nothing.
  *  4. The numbers a learner is told about the programme (levels in a grade, levels completed, progress) are COUNTs and SUMs the fake database
  *     really evaluates, and are compared with explicit expected bodies for the world where B is off (1 level) and where B is on (2 levels).
- *  5. The rule is for every token: a teacher's and an admin's get the same 404 on level B's content as a learner's. A draft module is
- *     previewed in the admin on central, not on this server.
+ *  5. The rule is for every token: a teacher's and an admin's get the same 404 on reading level B's content as a learner's. Its level quiz
+ *     result is taken from learners only, so there staff get a 403 and a learner a 404. A draft module is previewed in the admin on central,
+ *     not on this server.
  *
  * Whether each assertion can fail is shown by mutation (see the change description), not assumed.
  */
@@ -458,7 +459,7 @@ describe("a level that is switched off", () => {
     const quiz = (t: Ids) => ({ result: [{ iscorrect: true, levelid: t.level, levelquizquestionid: t.levelQuestion, questionid: t.question }], starttime: now, endtime: now });
     const none = Object.fromEntries(Object.keys(B).map((k) => [k, NOWHERE])) as Ids;
 
-    it("POST /result/level/quiz/:levelid answers 404, never 500, for a level that is switched off, a level that does not exist and an id that is not an id, and writes nothing", async () => {
+    it("POST /result/level/quiz/:levelid answers 404 to a learner and 403 to staff, never 500, for a level that is switched off or does not exist, and 404 to a learner for an id that is not an id; nothing is written", async () => {
       seed(true);
       for (const [what, t] of [["switched off", B], ["missing", none]] as const) {
         for (const role of [SchoolRole.STUDENT, SchoolRole.TEACHER, SchoolRole.ADMIN]) {
