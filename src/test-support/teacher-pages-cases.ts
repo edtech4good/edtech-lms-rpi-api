@@ -782,6 +782,8 @@ export function teacherPagesCases(context: () => TeacherPagesContext): void {
           rows.studentprogressquestions.push(answerRow(id, ATTACH.a1, t % 2 === 0));
         }
         rows.studentprogress.push(tryRow(studentid, 3, LEVEL.m1, 90, at(16)));
+        // the larger class tries more quizzes too, so that an answer about one of its learners has more entries
+        if (size > 3) rows.studentprogress.push(tryRow(studentid, 2, QUIZ.q2, 10, at(15)), tryRow(studentid, 2, QUIZ.q4, 10, at(15)));
         rows.studentlessonsprogress.push(lessonRow(studentid, LESSON.l1, LEVEL.m1, at(16), { completed: true }));
         rows.studentpoints.push(pointsRow(studentid, LESSON.l1, LEVEL.m1, at(5), 10));
         rows.studentawards.push(awardRow(studentid, LEVEL.m1, at(16)));
@@ -790,7 +792,7 @@ export function teacherPagesCases(context: () => TeacherPagesContext): void {
       return { standardid, first: uid(base + 1), rows };
     };
 
-    it("asks the same number of queries for 3 learners and for 30", async () => {
+    it("asks the same number of queries for 3 learners and for 30, who tried more quizzes", async () => {
       const { queries, insert } = context();
       // both are stuck on quiz 1, so both answers have the same kinds of thing to name
       const small = crowd(10000, 3, 3);

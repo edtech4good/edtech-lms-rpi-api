@@ -1601,7 +1601,7 @@ describe("teacher routes: only the learners of the token's school", () => {
     return [r.status, r.headers["cache-control"]];
   };
 
-  it("every GET route under /teacher answers with Cache-Control: no-store", async () => {
+  it("every GET route under /teacher, and its POST, answers with Cache-Control: no-store", async () => {
     seedQuizzes();
     const own: Record<string, string> = { studentid: ST_X1, standardid: CLS_X, levelid: T_X1.level, lessonid: T_X1.lesson };
     const routes = teacherGets();
@@ -1609,6 +1609,8 @@ describe("teacher routes: only the learners of the token's school", () => {
     const got: unknown[] = [];
     for (const route of routes) got.push([route, ...(await cacheHeader(withIds(route, (name) => own[name])))]);
     expect(got).toStrictEqual(routes.map((route) => [route, 200, "no-store"]));
+    const posted = await send("post", "/teacher/studentprogress", X_TEACHER, {});
+    expect([posted.status, posted.headers["cache-control"]]).toStrictEqual([200, "no-store"]);
   });
 
   it("every GET route under /teacher with an id in its path says it too when the id names nothing", async () => {
