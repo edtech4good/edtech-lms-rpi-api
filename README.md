@@ -87,6 +87,8 @@ The student app reads lessons from this API, not from the central one, so a loca
 
 Every seeded school, piece of content, login and learner belongs to an organisation: the demo seeds to `edtech4good`, the DCRS seed to `miv` (the same codes and ids the central API's seeds use). Each seed creates the organisation it needs, so they run in any order, and a re-run fills an owner or school id that an older seed left empty.
 
+A re-run of `seed:content` also puts its curriculum back into the demo school's list.
+
 ## Setting up a classroom server (offline)
 
 A school can run this code on a classroom server without ever touching the online system. `npm run build`, then `npm run provision -- --organisation "<name>" --code <code> --school "<name>" --country <country> --admin <username> [--content <payload>] [--apply]` creates the organisation, the school, the first logins and the content in one transaction, on this server's own database. It prints a plan and writes nothing until you add `--apply`, shows each new password once, and never uses the network. `scripts/provision/README.md` is the whole recipe, including a sample content payload and where the videos go.
