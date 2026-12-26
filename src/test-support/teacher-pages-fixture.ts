@@ -48,7 +48,7 @@ export const CLASS = { k2: uid(21), k10: uid(22), c2: uid(23), c10: uid(24), gon
 export const CURRICULUM = { english: uid(31), numbers: uid(32), off: uid(33), foreign: uid(34) };
 export const GRADE = { beginner: uid(41), off: uid(42), numbers: uid(43), foreign: uid(44) };
 export const LEVEL = { m1: uid(51), m2: uid(52), empty: uid(53), off: uid(54), deleted: uid(55), undergradeoff: uid(56), numbers: uid(57), foreign: uid(58) };
-export const LESSON = { l1: uid(61), l2: uid(62), l3: uid(63), l4: uid(64), off: uid(65), underleveloff: uid(66), undergradeoff: uid(67), counting: uid(68) };
+export const LESSON = { l1: uid(61), l2: uid(62), l3: uid(63), l4: uid(64), off: uid(65), underleveloff: uid(66), undergradeoff: uid(67), counting: uid(68), foreign: uid(69) };
 export const QUIZ = { q1: uid(71), q2: uid(72), q2empty: uid(73), q4: uid(74), q1off: uid(75), counting: uid(76) };
 export const PRACTICE = uid(78);
 /** The questions of quiz 1 (`a…`) and of module 1's quiz (`m…`); `hidden` is of a type no app can show. */
@@ -490,6 +490,7 @@ export const fixtureRows = (): Record<string, Row[]> => {
       lesson(LESSON.underleveloff, LEVEL.off, "In a module that is off", 1),
       lesson(LESSON.undergradeoff, LEVEL.undergradeoff, "In a grade that is off", 1),
       lesson(LESSON.counting, LEVEL.numbers, "Counting", 1, { passing_points: 10 }),
+      lesson(LESSON.foreign, LEVEL.foreign, "Their lesson", 1),
     ],
     lessonquizzes: [
       quiz(QUIZ.q1, LESSON.l1, "Greetings quiz", 1),
