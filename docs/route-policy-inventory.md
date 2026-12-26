@@ -26,16 +26,16 @@ pinned in `src/route-policy/pending-enforcement.snapshot.txt`.
 
 Pending refers only to the organisation boundary; every route keeps the authentication and role guards shown in the Guards column.
 
-Of **91** routes, **86** are proved by a spec, **5** are not applicable (public) and **0** are pending.
+Of **97** routes, **92** are proved by a spec, **5** are not applicable (public) and **0** are pending.
 
 | Policy | Routes | Proved | Not applicable | Pending |
 |---|---|---|---|---|
 | public | 5 | 0 | 5 | 0 |
 | learner | 45 | 45 | 0 | 0 |
-| teacher | 35 | 35 | 0 | 0 |
+| teacher | 41 | 41 | 0 | 0 |
 | server | 5 | 5 | 0 | 0 |
 | pi-import | 1 | 1 | 0 | 0 |
-| **all** | **91** | **86** | **5** | **0** |
+| **all** | **97** | **92** | **5** | **0** |
 
 ## Policies
 
@@ -142,6 +142,12 @@ Routes admitting the server key: 26.
 | POST | `/student/profile` | StudentController.updatestudentprofile | learner | yes | `src/modules/org-boundary.leak.spec.ts` |  |  | AccessGuard(ACCESS) | Updates only the token's own learner record. |
 | GET | `/student/progress` | StudentController.getStudentProgress | learner | yes | `src/modules/org-boundary.leak.spec.ts` |  |  | AccessGuard(ACCESS) |  |
 | GET | `/student/progress/summary` | StudentController.getStudentProgressSummary | learner | yes | `src/modules/org-boundary.leak.spec.ts` |  |  | AccessGuard(ACCESS) |  |
+| GET | `/teacher/classes` | TeacherController.getclasses | teacher | yes | `src/modules/org-boundary.leak.spec.ts` |  | yes | AccessGuard(ACCESS, Role.ADMIN, Role.SUPERADMIN, Role.TEACHER) |  |
+| GET | `/teacher/classes/:standardid/lessons/:lessonid` | TeacherController.getclasslesson | teacher | yes | `src/modules/org-boundary.leak.spec.ts` |  | yes | AccessGuard(ACCESS, Role.ADMIN, Role.SUPERADMIN, Role.TEACHER), ContentAccessGuard(lesson:lessonid) |  |
+| GET | `/teacher/classes/:standardid/modules/:levelid` | TeacherController.getclassmodule | teacher | yes | `src/modules/org-boundary.leak.spec.ts` |  | yes | AccessGuard(ACCESS, Role.ADMIN, Role.SUPERADMIN, Role.TEACHER), ContentAccessGuard(level:levelid) |  |
+| GET | `/teacher/classes/:standardid/modules/:levelid/quiz` | TeacherController.getclassmodulequiz | teacher | yes | `src/modules/org-boundary.leak.spec.ts` |  | yes | AccessGuard(ACCESS, Role.ADMIN, Role.SUPERADMIN, Role.TEACHER), ContentAccessGuard(level:levelid) |  |
+| GET | `/teacher/classes/:standardid/overview` | TeacherController.getclassoverview | teacher | yes | `src/modules/org-boundary.leak.spec.ts` |  | yes | AccessGuard(ACCESS, Role.ADMIN, Role.SUPERADMIN, Role.TEACHER) |  |
+| GET | `/teacher/learners/:studentid` | TeacherController.getlearner | teacher | yes | `src/modules/org-boundary.leak.spec.ts` |  | yes | AccessGuard(ACCESS, Role.ADMIN, Role.SUPERADMIN, Role.TEACHER) |  |
 | GET | `/teacher/profile` | TeacherController.getteacherprofile | teacher | yes | `src/modules/org-boundary.leak.spec.ts` |  | yes | AccessGuard(ACCESS, Role.ADMIN, Role.SUPERADMIN, Role.TEACHER) |  |
 | GET | `/teacher/standard/all` | TeacherController.getAllLessons | teacher | yes | `src/modules/org-boundary.leak.spec.ts` |  | yes | AccessGuard(ACCESS, Role.ADMIN, Role.SUPERADMIN, Role.TEACHER), AccessGuard(ACCESS) |  |
 | GET | `/teacher/standards` | TeacherController.getallstandards | teacher | yes | `src/modules/org-boundary.leak.spec.ts` |  | yes | AccessGuard(ACCESS, Role.ADMIN, Role.SUPERADMIN, Role.TEACHER) |  |

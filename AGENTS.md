@@ -105,7 +105,19 @@ holds one school. The rules, in `src/business/`:
 - Every route declares an `@OrgPolicy` (`public | learner | teacher | server |
   pi-import`). `npm run routes:policy -- --write` regenerates
   `docs/route-policy-inventory.md`; `route-inventory.spec.ts` fails on an
-  undeclared route. All 85 routes are proved or public.
+  undeclared route. All 97 routes are proved or public.
+- Teacher pages (`src/business/teacher-pages.business.ts`; read-only, staff only). Six routes: `GET teacher/classes`
+  (the school's classes and how many learners each has), `…/classes/:standardid/overview` (what happened in the last 7
+  days, who is stuck, inactive or not started, the modules the class takes), `…/learners/:studentid` (one learner's
+  modules, tried quizzes, awards and certificates), and for one class `…/modules/:levelid`, `…/lessons/:lessonid` and
+  `…/modules/:levelid/quiz` (how the class stands on each quiz, and its questions, hardest first). A learner of a class
+  is a learner of the token's school whose `standard` is the class, not a teacher's own account, who can sign in
+  (`src/business/class-roster.ts`). Every number is the number the learner sees on their own pages, from the same
+  functions: `countLearnerProgress` for lessons and modules, `quizStanding` for tries, best and pass; the thresholds are
+  in `src/constants/teacher-pages.ts`. About a person these routes return a first name and a username and nothing else,
+  and about a question nothing that says which answer is right. The number of queries of an answer does not grow with
+  the number of learners, lessons or tries. `teacher-pages.db.spec.ts` runs the spec's cases on MySQL
+  (`TEACHER_PAGES_DB_SPEC=1` and a database whose name contains `_scratch_`).
 - Outward payloads keep their shape; a new column is kept out of every query by
   a default scope on its model and read only through a named scope.
 - A request header a browser client sends to this API (the learner app's
