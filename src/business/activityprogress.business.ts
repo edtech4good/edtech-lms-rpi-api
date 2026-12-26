@@ -12,8 +12,9 @@ import { Progress } from "src/models/enums/progress.enum";
 import { COMPLETED_PERCENTAGE } from "src/models/enums/constant.enum";
 import { Token } from "src/models/token.model";
 import { LessonBusiness } from "./lesson.business";
+import { ActivityStatus, quizStanding } from "./quiz-standing";
 
-export type ActivityStatus = "done" | "inProgress" | "todo";
+export type { ActivityStatus };
 
 interface LearningActivityProgress {
   lessonlearningid: string;
@@ -246,21 +247,9 @@ export class ActivityProgressBusiness {
     }
 
     return quizzes.map((quiz) => {
-      const results = byquiz.get(quiz.lessonquizid) ?? [];
-      const attemptcount = results.length;
-      const best_percentage =
-        attemptcount === 0 ? null : Number(Math.max(...results).toFixed(2));
-      const status: ActivityStatus =
-        best_percentage !== null && best_percentage >= COMPLETED_PERCENTAGE
-          ? "done"
-          : attemptcount > 0
-          ? "inProgress"
-          : "todo";
       return {
         lessonquizid: quiz.lessonquizid,
-        status,
-        attempts: attemptcount,
-        best_percentage,
+        ...quizStanding(byquiz.get(quiz.lessonquizid) ?? []),
         question_count: questioncountbyquiz.get(quiz.lessonquizid) ?? 0,
       };
     });
@@ -294,20 +283,8 @@ export class ActivityProgressBusiness {
     ]);
     if (questions.length === 0) return null;
 
-    const results = attempts.map((attempt) => Number(attempt.resultpercentage));
-    const attemptcount = results.length;
-    const best_percentage =
-      attemptcount === 0 ? null : Number(Math.max(...results).toFixed(2));
-    const status: ActivityStatus =
-      best_percentage !== null && best_percentage >= COMPLETED_PERCENTAGE
-        ? "done"
-        : attemptcount > 0
-        ? "inProgress"
-        : "todo";
     return {
-      status,
-      attempts: attemptcount,
-      best_percentage,
+      ...quizStanding(attempts.map((attempt) => Number(attempt.resultpercentage))),
       question_count: questions.length,
     };
   };
