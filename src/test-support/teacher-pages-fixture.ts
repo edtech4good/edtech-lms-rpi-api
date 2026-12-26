@@ -23,8 +23,8 @@ import type { Token } from "src/models/token.model";
  * ## Learners of the class "ថ្នាក់ទី ២" (in the order a teacher page lists them)
  *
  * blank      no first name, no curriculum (0 of 0); failed tries of a quiz of a module they do not take
- * nothing    nothing at all; is_teacher_acc is NULL
  * busy       two lessons done (one of them lately), passes, a level award and a certificate
+ * nothing    nothing at all; is_teacher_acc is NULL; the same first name as `busy`, so the username orders the two
  * stuck      two quizzes with three or more tries and no pass
  * away       three failed module quiz tries, the last one exactly 7 times 24 hours ago
  * practice   a practice try one second less than 7 times 24 hours ago, and an old pass of quiz 4
@@ -304,7 +304,7 @@ const translation = (tablename: string, rowid: string, field: string, base: stri
 export const fixtureRows = (): Record<string, Row[]> => {
   const learners = [
     { key: "blank", firstname: " ", username: "zed09", standard: CLASS.k2, curriculumids: [] },
-    { key: "nothing", firstname: "ចន្ទា", username: "chanta00", standard: CLASS.k2, student: { is_teacher_acc: null } },
+    { key: "nothing", firstname: "ចន្ទា", username: "chanta09", standard: CLASS.k2, student: { is_teacher_acc: null } },
     { key: "busy", firstname: "ចន្ទា", username: "chanta01", standard: CLASS.k2 },
     { key: "stuck", firstname: "ដារ៉ា", username: "dara02", standard: CLASS.k2 },
     { key: "away", firstname: "បូផា", username: "bopha03", standard: CLASS.k2 },
@@ -393,7 +393,7 @@ export const fixtureRows = (): Record<string, Row[]> => {
     tryRow(S.away, 3, LEVEL.m1, 79.99, SINCE, k(6)),
     tryRow(S.repeat, 3, LEVEL.m1, 50.01, at(15), k(7)),
     // "Numbers"
-    tryRow(S.mixed, 2, QUIZ.counting, 100, at(19, 11)),
+    tryRow(S.mixed, 2, QUIZ.counting, 100, at(25)), // a device whose clock is ahead
     // a practice try
     tryRow(S.practice, 1, PRACTICE, 40, new Date(SINCE.getTime() + 1000)),
     // a learner who does not take the module

@@ -91,7 +91,7 @@ const counting = { lessonid: LESSON.counting, lessonname: "Counting", lessonorde
 
 const PEOPLE: Partial<Record<LearnerKey, [string, string]>> = {
   blank: ["", "zed09"],
-  nothing: ["ចន្ទា", "chanta00"],
+  nothing: ["ចន្ទា", "chanta09"],
   busy: ["ចន្ទា", "chanta01"],
   stuck: ["ដារ៉ា", "dara02"],
   away: ["បូផា", "bopha03"],
@@ -106,7 +106,7 @@ const PEOPLE: Partial<Record<LearnerKey, [string, string]>> = {
 };
 const person = (key: LearnerKey) => ({ studentid: STUDENT[key], firstname: PEOPLE[key]![0], username: PEOPLE[key]![1] });
 /** The learners of the class "ថ្នាក់ទី ២", in the order they are listed. */
-const CLASS_K2: LearnerKey[] = ["blank", "nothing", "busy", "stuck", "away", "practice", "finished", "repeat", "signedin", "mixed"];
+const CLASS_K2: LearnerKey[] = ["blank", "busy", "nothing", "stuck", "away", "practice", "finished", "repeat", "signedin", "mixed"];
 /** Those of them who take "English" (everyone but the learner with no curriculum). */
 const ENGLISH: LearnerKey[] = CLASS_K2.filter((key) => key !== "blank");
 
@@ -200,8 +200,8 @@ const expectedOverview = () => ({
   },
   learners: [
     listed("blank", at(2), 0, 0), // latest try; a learner with no curriculum has no reasons
-    listed("nothing", null, 0, 4, [{ reason: "not_started" }]),
     listed("busy", at(19, 8), 2, 4), // latest activity
+    listed("nothing", null, 0, 4, [{ reason: "not_started" }]),
     listed("stuck", at(19, 9), 0, 4, [stuckReason]), // latest sign-in; the later lesson progress is not activity
     listed("away", SINCE, 0, 4, awayReasons), // latest try
     listed("practice", new Date(SINCE.getTime() + 1000), 0, 4),
@@ -381,7 +381,7 @@ export function teacherPagesCases(context: () => TeacherPagesContext): void {
         { ...module2, grade: beginner, curriculum: english, lessonsCompleted: 0, lessonsTotal: 1, completed: false },
         { ...numbersModule, grade: firstSteps, curriculum: numbers, lessonsCompleted: 1, lessonsTotal: 1, completed: false },
       ]);
-      expect(body.quizzes).toStrictEqual([{ level: numbersModule, lesson: counting, tries: 1, best: 100, passed: true, lasttry: iso(at(19, 11)) }]);
+      expect(body.quizzes).toStrictEqual([{ level: numbersModule, lesson: counting, tries: 1, best: 100, passed: true, lasttry: iso(NOW) }]); // never later than now
     });
 
     it("answers a learner with no curriculum with 0 of 0 and no reasons", async () => {
@@ -476,7 +476,7 @@ export function teacherPagesCases(context: () => TeacherPagesContext): void {
       expect(body.lessons).toStrictEqual([
         {
           ...counting,
-          quizzes: [{ lessonquizid: QUIZ.counting, lessonquizname: "Counting quiz", tried: 1, passed: 1, average: 100, hard: false, results: [result("mixed", 1, 100, true, at(19, 11))] }],
+          quizzes: [{ lessonquizid: QUIZ.counting, lessonquizname: "Counting quiz", tried: 1, passed: 1, average: 100, hard: false, results: [result("mixed", 1, 100, true, NOW)] }],
         },
       ]);
     });
