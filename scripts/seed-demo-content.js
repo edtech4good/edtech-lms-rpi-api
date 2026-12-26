@@ -39,6 +39,7 @@ const mysql = require("mysql2/promise");
 const md5 = require("crypto-js/md5");
 const bcryptjs = require("bcryptjs");
 const { ensureOrganisation, fillAndVerify } = require("./lib/seed-organisations");
+const { ensureSchoolCurriculum } = require("./lib/seed-schools");
 
 dotenv.config({ path: path.join(__dirname, "..", ".env") });
 
@@ -174,6 +175,8 @@ async function main() {
       [ID.country, "Cambodia"]);
     await q(`INSERT IGNORE INTO schools (schoolid, schoolname, countryid, curriculums, isdeleted, organisationid) VALUES (?,?,?,?,0,?)`,
       [ID.school, "Demo Primary School", ID.country, JSON.stringify([ID.curriculum]), organisationid]);
+    // INSERT IGNORE keeps a school seeded before as it was (its list may be empty): put this seed's curriculum back.
+    await ensureSchoolCurriculum(conn, ID.school, ID.curriculum);
     await q(`INSERT IGNORE INTO standards (standardid, standardname, schoolname, schoolid, isdeleted) VALUES (?,?,?,?,0)`,
       [ID.standard, "Class 4A", "Demo Primary School", ID.school]);
     await q(`INSERT IGNORE INTO subjects (subjectid, subjectname, subjectstatus, subjectdescription, isdeleted, organisationid) VALUES (?,?,1,?,0,?)`,
