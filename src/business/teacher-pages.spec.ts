@@ -28,8 +28,8 @@ import { studentprogress } from "src/models/data-models/studentprogress";
 import { studentprogressquestions } from "src/models/data-models/studentprogressquestions";
 import { students } from "src/models/data-models/students";
 import { dbinstance } from "src/services/dbservice";
-import { teacherPagesCases } from "src/test-support/teacher-pages-cases";
-import { fixtureRows } from "src/test-support/teacher-pages-fixture";
+import { learner, teacherPagesCases } from "src/test-support/teacher-pages-cases";
+import { fixtureRows, QUIZ, STUDENT } from "src/test-support/teacher-pages-fixture";
 import { latestTry, stuckOn, TryRow } from "./class-numbers";
 
 /**
@@ -179,6 +179,14 @@ teacherPagesCases(() => ({
     for (const [name, more] of Object.entries(rows)) tables[name].push(...more);
   },
 }));
+
+describe("a quiz with no name", () => {
+  // here only: the column of the migrated test database takes no null, so these rows cannot be written there
+  it("stays null in a learner's quizzes", async () => {
+    tables.lessonquizzes.find((q) => q.lessonquizid === QUIZ.q4)!.lessonquizname = null;
+    expect((await learner(STUDENT.busy)).quizzes[0].lessonquiz).toStrictEqual({ lessonquizid: QUIZ.q4, lessonquizname: null });
+  });
+});
 
 describe("which quiz and which try", () => {
   const result = (name: string, tries: number, best: number, passed = false) => ({ name, result: { tries, best, passed, lasttry: new Date(0) } });

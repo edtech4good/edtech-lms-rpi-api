@@ -141,6 +141,8 @@ interface Quiz {
   level: { levelid: string; levelname: string; levelorder: number };
   /** Null on a module quiz. */
   lesson: LessonRow | null;
+  /** The lesson quiz itself; null on a module quiz. */
+  lessonquiz: { lessonquizid: string; lessonquizname: string | null } | null;
 }
 
 interface Module {
@@ -186,10 +188,16 @@ async function loadContent(curricula: Curriculum[]): Promise<Content> {
         const named = { levelid: level.levelid, levelname: level.levelname, levelorder: level.levelorder };
         const ofLevel = lessonsOfLevel(quiz, level.levelid);
         const quizzes: Quiz[] = ofLevel.flatMap((lesson) =>
-          quizzesOfLesson(quiz, lesson.lessonid).map((q) => ({ id: q.lessonquizid, key: quizKey(Progress.LESSONQUIZ, q.lessonquizid), level: named, lesson })),
+          quizzesOfLesson(quiz, lesson.lessonid).map((q) => ({
+            id: q.lessonquizid,
+            key: quizKey(Progress.LESSONQUIZ, q.lessonquizid),
+            level: named,
+            lesson,
+            lessonquiz: { lessonquizid: q.lessonquizid, lessonquizname: q.lessonquizname },
+          })),
         );
         if (quiz.levelsWithQuiz.has(lower(level.levelid))) {
-          quizzes.push({ id: level.levelid, key: quizKey(Progress.LEVELQUIZ, level.levelid), level: named, lesson: null });
+          quizzes.push({ id: level.levelid, key: quizKey(Progress.LEVELQUIZ, level.levelid), level: named, lesson: null, lessonquiz: null });
         }
         modules.push({ curriculum, grade: { gradeid: grade.gradeid, gradename: grade.gradename }, level: named, lessons: ofLevel, quizzes });
       }
@@ -674,6 +682,9 @@ export class TeacherPagesBusiness {
       .map(({ quiz, result }) => ({
         level: names.level(quiz.level),
         lesson: quiz.lesson ? names.lesson(quiz.lesson) : null,
+        lessonquiz: quiz.lessonquiz
+          ? names.track("lessonquizzes", "lessonquizid", "lessonquizname", quiz.lessonquiz.lessonquizid, quiz.lessonquiz.lessonquizname, { ...quiz.lessonquiz })
+          : null,
         tries: result.tries,
         best: result.best,
         passed: result.passed,

@@ -20,7 +20,7 @@ import type { Token } from "src/models/token.model";
  *   a deleted lesson in module 2;
  * and a switched-off grade and a deleted grade, each with a module and a lesson.
  * Curriculum "Old subject" is switched off and still in the school's list: a grade, a module and a lesson.
- * Curriculum "Numbers" (the organisation's, not in the school's list): one module, lesson "Counting" with a quiz.
+ * Curriculum "Numbers" (the organisation's, not in the school's list): one module, lesson "Counting" with two quizzes.
  *
  * ## Learners of the class "ថ្នាក់ទី ២" (in the order a teacher page lists them)
  *
@@ -59,7 +59,7 @@ export const CURRICULUM = { english: uid(31), numbers: uid(32), off: uid(33), fo
 export const GRADE = { beginner: uid(41), off: uid(42), numbers: uid(43), foreign: uid(44), curriculumoff: uid(141), deleted: uid(142) };
 export const LEVEL = { m1: uid(51), m2: uid(52), empty: uid(53), off: uid(54), deleted: uid(55), undergradeoff: uid(56), numbers: uid(57), foreign: uid(58), undercurriculumoff: uid(143), undergradedeleted: uid(144) };
 export const LESSON = { l1: uid(61), l2: uid(62), l3: uid(63), l4: uid(64), off: uid(65), underleveloff: uid(66), undergradeoff: uid(67), counting: uid(68), foreign: uid(69), deleted: uid(145), undercurriculumoff: uid(146), undergradedeleted: uid(147) };
-export const QUIZ = { q1: uid(71), q2: uid(72), q2empty: uid(73), q4: uid(74), q1off: uid(75), counting: uid(76) };
+export const QUIZ = { q1: uid(71), q2: uid(72), q2empty: uid(73), q4: uid(74), q1off: uid(75), counting: uid(76), countingagain: uid(77) };
 export const PRACTICE = uid(78);
 /** The questions of quiz 1 (`a…`) and of module 1's quiz (`m…`); `hidden` is of a type no app can show. */
 export const QUESTION = { a1: uid(81), hidden: uid(82), a3: uid(83), off: uid(84), a4: uid(85), a5: uid(86), a6: uid(87), a7: uid(88), a8: uid(89), m1: uid(90), m2: uid(91), q2: uid(92), q4: uid(93), counting: uid(94) };
@@ -410,6 +410,7 @@ export const fixtureRows = (): Record<string, Row[]> => {
     tryRow(S.repeat, 3, LEVEL.m1, 50.01, at(15), k(7)),
     // "Numbers"
     tryRow(S.mixed, 2, QUIZ.counting, 100, at(25)), // a device whose clock is ahead
+    tryRow(S.mixed, 2, QUIZ.countingagain, 50, at(18)),
     // a practice try
     tryRow(S.practice, 1, PRACTICE, 40, new Date(SINCE.getTime() + 1000)),
     // a learner who does not take the module
@@ -528,6 +529,7 @@ export const fixtureRows = (): Record<string, Row[]> => {
       quiz(QUIZ.q2empty, LESSON.l2, "Nothing to show", 2),
       quiz(QUIZ.q4, LESSON.l4, "School quiz", 1),
       quiz(QUIZ.counting, LESSON.counting, "Counting quiz", 1),
+      quiz(QUIZ.countingagain, LESSON.counting, "Counting again", 2),
     ],
     questions: (Object.keys(QUESTION) as Array<keyof typeof QUESTION>).map((key) => questionRow(QUESTION[key], key === "hidden" ? 9 : 1, QUESTION_TEXT[key][0], QUESTION_TEXT[key][1])),
     lessonquizquestions: [
@@ -546,6 +548,7 @@ export const fixtureRows = (): Record<string, Row[]> => {
       attach(12, QUIZ.q2empty, "hidden", 1),
       attach(13, QUIZ.q4, "q4", 1),
       attach(14, QUIZ.counting, "counting", 1),
+      attach(15, QUIZ.countingagain, "counting", 1),
     ],
     levelquizquestions: [
       { levelquizquestionid: MODULE_ATTACH.m2, levelid: LEVEL.m1, questionid: QUESTION.m2, levelquizquestionorder: 2, levelquizquestionstatus: true },

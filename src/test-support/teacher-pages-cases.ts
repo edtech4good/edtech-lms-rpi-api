@@ -88,6 +88,11 @@ const family = { lessonid: LESSON.l2, lessonname: "Family words", lessonorder: 2
 const atHome = { lessonid: LESSON.l3, lessonname: "Numbers at home", lessonorder: 3 };
 const atSchool = { lessonid: LESSON.l4, lessonname: "At school", lessonorder: 1 };
 const counting = { lessonid: LESSON.counting, lessonname: "Counting", lessonorder: 1 };
+const greetingsQuiz = { lessonquizid: QUIZ.q1, lessonquizname: "Greetings quiz" };
+const familyQuiz = { lessonquizid: QUIZ.q2, lessonquizname: "Family quiz" };
+const schoolQuiz = { lessonquizid: QUIZ.q4, lessonquizname: "School quiz" };
+const countingQuiz = { lessonquizid: QUIZ.counting, lessonquizname: "Counting quiz" };
+const countingAgain = { lessonquizid: QUIZ.countingagain, lessonquizname: "Counting again" };
 
 const PEOPLE: Partial<Record<LearnerKey, [string, string]>> = {
   blank: ["", "zed09"],
@@ -432,9 +437,9 @@ export function teacherPagesCases(context: () => TeacherPagesContext): void {
           { ...module2, grade: beginner, curriculum: english, lessonsCompleted: 0, lessonsTotal: 1, completed: false },
         ],
         quizzes: [
-          { level: module2, lesson: atSchool, tries: 1, best: 80, passed: true, lasttry: iso(at(18)) },
-          { level: module1, lesson: family, tries: 2, best: 100, passed: true, lasttry: iso(at(16, 8)) },
-          { level: module1, lesson: greetings, tries: 3, best: 90, passed: true, lasttry: iso(at(15)) },
+          { level: module2, lesson: atSchool, lessonquiz: schoolQuiz, tries: 1, best: 80, passed: true, lasttry: iso(at(18)) },
+          { level: module1, lesson: family, lessonquiz: familyQuiz, tries: 2, best: 100, passed: true, lasttry: iso(at(16, 8)) },
+          { level: module1, lesson: greetings, lessonquiz: greetingsQuiz, tries: 3, best: 90, passed: true, lasttry: iso(at(15)) },
         ],
         awards: [{ earnedat: iso(at(16)), level: module1, approximate: false }],
         certificates: [{ issuedat: iso(at(17)), scope: "level", scopeid: LEVEL.m1, name: "Module one" }],
@@ -465,7 +470,11 @@ export function teacherPagesCases(context: () => TeacherPagesContext): void {
         { ...module2, grade: beginner, curriculum: english, lessonsCompleted: 0, lessonsTotal: 1, completed: false },
         { ...numbersModule, grade: firstSteps, curriculum: numbers, lessonsCompleted: 1, lessonsTotal: 1, completed: false },
       ]);
-      expect(body.quizzes).toStrictEqual([{ level: numbersModule, lesson: counting, tries: 1, best: 100, passed: true, lasttry: iso(NOW) }]); // never later than now
+      // two quizzes of one lesson, each with its own id and name
+      expect(body.quizzes).toStrictEqual([
+        { level: numbersModule, lesson: counting, lessonquiz: countingQuiz, tries: 1, best: 100, passed: true, lasttry: iso(NOW) }, // never later than now
+        { level: numbersModule, lesson: counting, lessonquiz: countingAgain, tries: 1, best: 50, passed: false, lasttry: iso(at(18)) },
+      ]);
     });
 
     it("answers a learner with no curriculum with 0 of 0 and no reasons", async () => {
@@ -484,7 +493,8 @@ export function teacherPagesCases(context: () => TeacherPagesContext): void {
     it("gives the reasons of a learner who is stuck and away, stuck first", async () => {
       const body = await learner(STUDENT.away);
       expect(body.reasons).toStrictEqual(awayReasons);
-      expect(body.quizzes).toStrictEqual([{ level: module1, lesson: null, tries: 3, best: 79.99, passed: false, lasttry: iso(SINCE) }]);
+      // a module's own quiz is no lesson quiz
+      expect(body.quizzes).toStrictEqual([{ level: module1, lesson: null, lessonquiz: null, tries: 3, best: 79.99, passed: false, lasttry: iso(SINCE) }]);
     });
 
     it("shows the numbers the learner's own pages show, for every learner of the class", async () => {
@@ -515,7 +525,7 @@ export function teacherPagesCases(context: () => TeacherPagesContext): void {
         expect([key, [...shown].sort()]).toStrictEqual([key, own.sort()]);
         quizzesTried[key] = own.length;
       }
-      expect(quizzesTried).toStrictEqual({ blank: 0, nothing: 0, busy: 3, stuck: 3, away: 1, practice: 1, finished: 0, repeat: 4, signedin: 0, mixed: 1 });
+      expect(quizzesTried).toStrictEqual({ blank: 0, nothing: 0, busy: 3, stuck: 3, away: 1, practice: 1, finished: 0, repeat: 4, signedin: 0, mixed: 2 });
     });
   });
 
@@ -560,7 +570,10 @@ export function teacherPagesCases(context: () => TeacherPagesContext): void {
       expect(body.lessons).toStrictEqual([
         {
           ...counting,
-          quizzes: [{ lessonquizid: QUIZ.counting, lessonquizname: "Counting quiz", tried: 1, passed: 1, average: 100, hard: false, results: [result("mixed", 1, 100, true, NOW)] }],
+          quizzes: [
+            { ...countingQuiz, tried: 1, passed: 1, average: 100, hard: false, results: [result("mixed", 1, 100, true, NOW)] },
+            { ...countingAgain, tried: 1, passed: 0, average: 50, hard: false, results: [result("mixed", 1, 50, false, at(18))] },
+          ],
         },
       ]);
     });
@@ -648,7 +661,11 @@ export function teacherPagesCases(context: () => TeacherPagesContext): void {
 
     it("gives one learner's page, a module and a module quiz their translations", async () => {
       const one = await learner(STUDENT.busy, translated());
-      expect(one.quizzes[2]).toStrictEqual({ level: module1Km, lesson: greetingsKm, tries: 3, best: 90, passed: true, lasttry: iso(at(15)) });
+      const greetingsQuizKm = { ...greetingsQuiz, translations: km("lessonquizname", "សំណួរស្វាគមន៍") };
+      expect(one.quizzes[2]).toStrictEqual({ level: module1Km, lesson: greetingsKm, lessonquiz: greetingsQuizKm, tries: 3, best: 90, passed: true, lasttry: iso(at(15)) });
+      expect(one.quizzes[1].lessonquiz).toStrictEqual({ ...familyQuiz, translations: {} });
+      // not asked for, there are none
+      expect((await learner(STUDENT.busy)).quizzes.map((q) => q.lessonquiz)).toStrictEqual([schoolQuiz, familyQuiz, greetingsQuiz]);
       expect(one.certificates[0].translations).toStrictEqual(km("levelname", "ម៉ូឌុលទី ១"));
       const module = await classModule(CLASS.k2, LEVEL.m1, translated());
       expect(module.level.translations).toStrictEqual(km("levelname", "ម៉ូឌុលទី ១"));
@@ -687,9 +704,10 @@ export function teacherPagesCases(context: () => TeacherPagesContext): void {
           fields("reasons[]", "reason days level lesson tries best"),
           fields("reasons[].level", LEVEL_FIELDS),
           moduleFields("modules[]", "lessonsCompleted lessonsTotal completed"),
-          fields("quizzes[]", "level lesson tries best passed lasttry"),
+          fields("quizzes[]", "level lesson lessonquiz tries best passed lasttry"),
           fields("quizzes[].level", LEVEL_FIELDS),
           fields("quizzes[].lesson", LESSON_FIELDS),
+          fields("quizzes[].lessonquiz", "lessonquizid lessonquizname"),
           fields("awards[]", "earnedat approximate level"),
           fields("awards[].level", LEVEL_FIELDS),
           fields("certificates[]", "issuedat scope scopeid name"),
