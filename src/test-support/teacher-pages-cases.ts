@@ -103,12 +103,20 @@ const PEOPLE: Partial<Record<LearnerKey, [string, string]>> = {
   other: ["Vibol", "vibol11"],
   goneclass: ["Kosal", "kosal12"],
   noclass: ["Nary", "nary13"],
+  morning: ["Davy", "davy22"],
+  onthemark: ["Kiri", "kiri23"],
+  resting: ["Nita", "nita24"],
+  twice: ["Oudom", "oudom25"],
+  undated: ["Rasmey", "rasmey26"],
 };
 const person = (key: LearnerKey) => ({ studentid: STUDENT[key], firstname: PEOPLE[key]![0], username: PEOPLE[key]![1] });
 /** The learners of the class "ថ្នាក់ទី ២", in the order they are listed. */
 const CLASS_K2: LearnerKey[] = ["blank", "busy", "nothing", "stuck", "away", "practice", "finished", "repeat", "signedin", "mixed"];
 /** Those of them who take "English" (everyone but the learner with no curriculum). */
 const ENGLISH: LearnerKey[] = CLASS_K2.filter((key) => key !== "blank");
+/** The learners of "Class 10", each at an edge of a rule, in the order they are listed; all take "English". */
+const CLASS_C10: LearnerKey[] = ["morning", "onthemark", "resting", "twice", "undated"];
+const C10 = { standardid: CLASS.c10, standardname: "Class 10" };
 
 const result = (key: LearnerKey, tries: number, best: number, passed: boolean, lasttry: Date) => ({ studentid: STUDENT[key], tries, best, passed, lasttry: iso(lasttry) });
 
@@ -287,7 +295,7 @@ export function teacherPagesCases(context: () => TeacherPagesContext): void {
           { standardid: CLASS.k2, standardname: "ថ្នាក់ទី ២", learners: 10 },
           { standardid: CLASS.k10, standardname: "ថ្នាក់ទី ១០", learners: 0 },
           { standardid: CLASS.c2, standardname: "Class 2", learners: 1 },
-          { standardid: CLASS.c10, standardname: "Class 10", learners: 0 },
+          { standardid: CLASS.c10, standardname: "Class 10", learners: 5 },
         ],
       });
     });
@@ -333,6 +341,82 @@ export function teacherPagesCases(context: () => TeacherPagesContext): void {
         newawards: [],
         newcertificates: [],
       });
+    });
+  });
+
+  describe("the edges of the rules", () => {
+    it("counts a lesson, a first pass, an award and a certificate from the very start of the window", async () => {
+      expect(await overview(CLASS.c10)).toStrictEqual({
+        asof: iso(NOW),
+        recent: {
+          days: 7,
+          since: iso(SINCE),
+          // onthemark's, changed at SINCE; morning's, whose earlier points are of the day the window starts
+          lessonsCompleted: 2,
+          quizzesPassed: 1, // onthemark's first pass, at SINCE
+          awards: 1,
+          certificates: 1,
+        },
+        class: C10,
+        totals: {
+          learners: 5,
+          active: 2, // morning, twice
+          lessonsCompleted: 2, // morning 1, onthemark 1
+          lessonsTotal: 20, // 5 learners with 4 lessons
+        },
+        learners: [
+          listed("morning", at(14), 1, 4), // only lesson progress
+          listed("onthemark", SINCE, 1, 4, [{ reason: "inactive", days: 7 }]),
+          listed("resting", at(10, 14), 0, 4, [{ reason: "inactive", days: 9 }]),
+          listed("twice", at(19), 0, 4),
+          listed("undated", null, 0, 4),
+        ],
+        modules: [
+          { ...module1, grade: beginner, curriculum: english, learners: 5, current: 4 },
+          // current: onthemark (awarded module 1)
+          { ...module2, grade: beginner, curriculum: english, learners: 5, current: 1 },
+        ],
+        newawards: [{ studentid: STUDENT.onthemark, earnedat: iso(SINCE), level: module1 }],
+        newcertificates: [{ studentid: STUDENT.onthemark, issuedat: iso(SINCE), scope: "level", scopeid: LEVEL.m1, name: "Module one" }],
+      });
+    });
+
+    it("counts whole days without activity, for a learner who has only an activity and so has started", async () => {
+      const body = await learner(STUDENT.resting);
+      expect(body.learner).toStrictEqual({ ...person("resting"), class: C10, lastactive: iso(at(10, 14)) });
+      expect(body.reasons).toStrictEqual([{ reason: "inactive", days: 9 }]); // 9 days and 20 hours
+    });
+
+    it("takes no time from a lesson progress row with no date", async () => {
+      const body = await learner(STUDENT.undated);
+      expect(body.learner).toStrictEqual({ ...person("undated"), class: C10, lastactive: null });
+      expect(body.reasons).toStrictEqual([]); // started, and no time to count days from
+    });
+
+    it("counts a question as right when one of its rows is right, though a later row is not", async () => {
+      const body = await classLesson(CLASS.c10, LESSON.l1);
+      expect(body.learners).toStrictEqual(CLASS_C10.map(person));
+      expect(body.quizzes).toStrictEqual([
+        {
+          lessonquizid: QUIZ.q1,
+          lessonquizname: "Greetings quiz",
+          tried: 2,
+          passed: 1,
+          average: 65, // (90 + 40) / 2
+          hard: false, // only 2 tried
+          results: [result("onthemark", 1, 90, true, SINCE), result("twice", 1, 40, false, at(19))],
+          // only twice's try has rows: two for question 1, the right one first
+          questions: [
+            standing(1, 1, 1, "a1"),
+            standing(3, 0, 0, "a3"),
+            standing(4, 0, 0, "a4"),
+            standing(5, 0, 0, "a5"),
+            standing(6, 0, 0, "a6"),
+            standing(7, 0, 0, "a7"),
+            standing(8, 0, 0, "a8"),
+          ],
+        },
+      ]);
     });
   });
 
@@ -519,12 +603,13 @@ export function teacherPagesCases(context: () => TeacherPagesContext): void {
     });
 
     it("answers a module or lesson that is switched off or deleted, or under one that is, as absent", async () => {
-      for (const levelid of [LEVEL.off, LEVEL.deleted, LEVEL.undergradeoff, uid(999)]) {
-        expect(await outcome(() => classModule(CLASS.k2, levelid))).toStrictEqual(absent);
-        expect(await outcome(() => moduleQuiz(CLASS.k2, levelid))).toStrictEqual(absent);
+      // "Old subject" is switched off, and still in the school's list
+      for (const levelid of [LEVEL.off, LEVEL.deleted, LEVEL.undergradeoff, LEVEL.undergradedeleted, LEVEL.undercurriculumoff, uid(999)]) {
+        expect([levelid, await outcome(() => classModule(CLASS.k2, levelid))]).toStrictEqual([levelid, absent]);
+        expect([levelid, await outcome(() => moduleQuiz(CLASS.k2, levelid))]).toStrictEqual([levelid, absent]);
       }
-      for (const lessonid of [LESSON.off, LESSON.underleveloff, LESSON.undergradeoff, uid(999)]) {
-        expect(await outcome(() => classLesson(CLASS.k2, lessonid))).toStrictEqual(absent);
+      for (const lessonid of [LESSON.off, LESSON.deleted, LESSON.underleveloff, LESSON.undergradeoff, LESSON.undergradedeleted, LESSON.undercurriculumoff, uid(999)]) {
+        expect([lessonid, await outcome(() => classLesson(CLASS.k2, lessonid))]).toStrictEqual([lessonid, absent]);
       }
     });
   });

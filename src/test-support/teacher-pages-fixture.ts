@@ -17,7 +17,9 @@ import type { Token } from "src/models/token.model";
  *   module 2: lesson 4 (quiz 4); a switched-off lesson; no module quiz
  *   module 3: no lessons
  *   a switched-off module with a lesson, and a deleted module with none
- * and a switched-off grade with a module and a lesson.
+ *   a deleted lesson in module 2;
+ * and a switched-off grade and a deleted grade, each with a module and a lesson.
+ * Curriculum "Old subject" is switched off and still in the school's list: a grade, a module and a lesson.
  * Curriculum "Numbers" (the organisation's, not in the school's list): one module, lesson "Counting" with a quiz.
  *
  * ## Learners of the class "ថ្នាក់ទី ២" (in the order a teacher page lists them)
@@ -32,6 +34,14 @@ import type { Token } from "src/models/token.model";
  * repeat     a lesson done lately that was already finished on an earlier day, another that was not
  * signedin   has only signed in; a level flag
  * mixed      curricula: one twice, another organisation's, a switched-off one, one outside the school's list
+ *
+ * ## Learners of the class "Class 10", each at an edge of a rule
+ *
+ * morning    lesson 1 done lately, with points of it on the day "lately" starts, before the hour it starts
+ * onthemark  lesson 1, the first pass of quiz 1, an award and a certificate, each at the very start of "lately"
+ * resting    nothing but an activity, 9 days and 20 hours ago
+ * twice      a try of quiz 1 with two rows for one question, the right one first
+ * undated    nothing but a lesson progress row with no date
  */
 type Row = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
@@ -46,15 +56,15 @@ export const ORG = { x: uid(1), y: uid(2) };
 export const SCHOOL = { x: uid(11), x2: uid(12), y: uid(13) };
 export const CLASS = { k2: uid(21), k10: uid(22), c2: uid(23), c10: uid(24), gone: uid(25), otherschool: uid(26), otherorg: uid(27) };
 export const CURRICULUM = { english: uid(31), numbers: uid(32), off: uid(33), foreign: uid(34) };
-export const GRADE = { beginner: uid(41), off: uid(42), numbers: uid(43), foreign: uid(44) };
-export const LEVEL = { m1: uid(51), m2: uid(52), empty: uid(53), off: uid(54), deleted: uid(55), undergradeoff: uid(56), numbers: uid(57), foreign: uid(58) };
-export const LESSON = { l1: uid(61), l2: uid(62), l3: uid(63), l4: uid(64), off: uid(65), underleveloff: uid(66), undergradeoff: uid(67), counting: uid(68), foreign: uid(69) };
+export const GRADE = { beginner: uid(41), off: uid(42), numbers: uid(43), foreign: uid(44), curriculumoff: uid(141), deleted: uid(142) };
+export const LEVEL = { m1: uid(51), m2: uid(52), empty: uid(53), off: uid(54), deleted: uid(55), undergradeoff: uid(56), numbers: uid(57), foreign: uid(58), undercurriculumoff: uid(143), undergradedeleted: uid(144) };
+export const LESSON = { l1: uid(61), l2: uid(62), l3: uid(63), l4: uid(64), off: uid(65), underleveloff: uid(66), undergradeoff: uid(67), counting: uid(68), foreign: uid(69), deleted: uid(145), undercurriculumoff: uid(146), undergradedeleted: uid(147) };
 export const QUIZ = { q1: uid(71), q2: uid(72), q2empty: uid(73), q4: uid(74), q1off: uid(75), counting: uid(76) };
 export const PRACTICE = uid(78);
 /** The questions of quiz 1 (`a…`) and of module 1's quiz (`m…`); `hidden` is of a type no app can show. */
 export const QUESTION = { a1: uid(81), hidden: uid(82), a3: uid(83), off: uid(84), a4: uid(85), a5: uid(86), a6: uid(87), a7: uid(88), a8: uid(89), m1: uid(90), m2: uid(91), q2: uid(92), q4: uid(93), counting: uid(94) };
 
-const LEARNERS = ["blank", "nothing", "busy", "stuck", "away", "practice", "finished", "repeat", "signedin", "mixed", "other", "goneclass", "noclass", "teacheraccount", "inactive", "deletedlogin", "disabledlogin", "offlogin", "nologin", "otherschool", "otherorg"] as const;
+const LEARNERS = ["blank", "nothing", "busy", "stuck", "away", "practice", "finished", "repeat", "signedin", "mixed", "other", "goneclass", "noclass", "teacheraccount", "inactive", "deletedlogin", "disabledlogin", "offlogin", "nologin", "otherschool", "otherorg", "morning", "onthemark", "resting", "twice", "undated"] as const;
 export type LearnerKey = (typeof LEARNERS)[number];
 export const STUDENT = Object.fromEntries(LEARNERS.map((key, n) => [key, uid(201 + n)])) as Record<LearnerKey, string>;
 export const LOGIN = Object.fromEntries(LEARNERS.map((key, n) => [key, uid(301 + n)])) as Record<LearnerKey, string>;
@@ -325,6 +335,12 @@ export const fixtureRows = (): Record<string, Row[]> => {
     { key: "nologin", firstname: "Malis", username: "malis19", standard: CLASS.k2 },
     { key: "otherschool", firstname: "Theary", username: "theary20", standard: CLASS.k2, schoolid: SCHOOL.x2 },
     { key: "otherorg", firstname: "Visal", username: "visal21", standard: CLASS.k2, schoolid: SCHOOL.y },
+    // the learners at the edges of a rule
+    { key: "morning", firstname: "Davy", username: "davy22", standard: CLASS.c10 },
+    { key: "onthemark", firstname: "Kiri", username: "kiri23", standard: CLASS.c10 },
+    { key: "resting", firstname: "Nita", username: "nita24", standard: CLASS.c10 },
+    { key: "twice", firstname: "Oudom", username: "oudom25", standard: CLASS.c10 },
+    { key: "undated", firstname: "Rasmey", username: "rasmey26", standard: CLASS.c10 },
   ].map((l) => {
     const key = l.key as LearnerKey;
     return learnerRows({ ...l, studentid: STUDENT[key], schooluserid: LOGIN[key] });
@@ -406,6 +422,9 @@ export const fixtureRows = (): Record<string, Row[]> => {
     tryRow(S.otherschool, 2, QUIZ.q1, 100, at(19)),
     tryRow(S.otherorg, 2, QUIZ.q1, 100, at(19)),
     tryRow(S.other, 2, QUIZ.q1, 100, at(19)),
+    // "Class 10"
+    tryRow(S.onthemark, 2, QUIZ.q1, 90, SINCE),
+    tryRow(S.twice, 2, QUIZ.q1, 40, at(19), k(10)),
   ];
 
   const yes = true;
@@ -438,6 +457,9 @@ export const fixtureRows = (): Record<string, Row[]> => {
     answerRow(k(6), MODULE_ATTACH.m2, no),
     answerRow(k(7), MODULE_ATTACH.m1, no),
     answerRow(k(7), MODULE_ATTACH.m2, no),
+    // "Class 10": two rows for one question of one try, the right one first
+    answerRow(k(10), ATTACH.a1, yes),
+    answerRow(k(10), ATTACH.a1, no),
   ];
 
   return {
@@ -446,7 +468,7 @@ export const fixtureRows = (): Record<string, Row[]> => {
       { organisationid: ORG.y, organisationname: "Teacher pages other organisation", organisationcode: "tp-y", organisationstatus: true, isdeleted: false, contentlanguage: "en" },
     ],
     schools: [
-      { schoolid: SCHOOL.x, schoolname: "Lotus Primary", curriculums: [CURRICULUM.english], organisationid: ORG.x, isdeleted: false },
+      { schoolid: SCHOOL.x, schoolname: "Lotus Primary", curriculums: [CURRICULUM.english, CURRICULUM.off], organisationid: ORG.x, isdeleted: false },
       { schoolid: SCHOOL.x2, schoolname: "River Primary", curriculums: [CURRICULUM.english], organisationid: ORG.x, isdeleted: false },
       { schoolid: SCHOOL.y, schoolname: "Hill Primary", curriculums: [CURRICULUM.foreign], organisationid: ORG.y, isdeleted: false },
     ],
@@ -470,6 +492,8 @@ export const fixtureRows = (): Record<string, Row[]> => {
       grade(GRADE.off, CURRICULUM.english, "Advanced", 2, false),
       grade(GRADE.numbers, CURRICULUM.numbers, "First steps", 1),
       grade(GRADE.foreign, CURRICULUM.foreign, "Their grade", 1),
+      grade(GRADE.curriculumoff, CURRICULUM.off, "Old grade", 1),
+      { ...grade(GRADE.deleted, CURRICULUM.english, "Removed grade", 3), isdeleted: true },
     ],
     levels: [
       level(LEVEL.m1, GRADE.beginner, "Module one", 1),
@@ -480,6 +504,8 @@ export const fixtureRows = (): Record<string, Row[]> => {
       level(LEVEL.undergradeoff, GRADE.off, "Module nine", 1),
       level(LEVEL.numbers, GRADE.numbers, "Numbers one", 1),
       level(LEVEL.foreign, GRADE.foreign, "Their module", 1),
+      level(LEVEL.undercurriculumoff, GRADE.curriculumoff, "Old subject one", 1),
+      level(LEVEL.undergradedeleted, GRADE.deleted, "Module ten", 1),
     ],
     lessons: [
       lesson(LESSON.l3, LEVEL.m1, "Numbers at home", 3),
@@ -491,6 +517,9 @@ export const fixtureRows = (): Record<string, Row[]> => {
       lesson(LESSON.undergradeoff, LEVEL.undergradeoff, "In a grade that is off", 1),
       lesson(LESSON.counting, LEVEL.numbers, "Counting", 1, { passing_points: 10 }),
       lesson(LESSON.foreign, LEVEL.foreign, "Their lesson", 1),
+      lesson(LESSON.deleted, LEVEL.m2, "Removed", 3, { isdeleted: true }),
+      lesson(LESSON.undercurriculumoff, LEVEL.undercurriculumoff, "In a subject that is off", 1),
+      lesson(LESSON.undergradedeleted, LEVEL.undergradedeleted, "In a grade that is deleted", 1),
     ],
     lessonquizzes: [
       quiz(QUIZ.q1, LESSON.l1, "Greetings quiz", 1),
@@ -532,7 +561,7 @@ export const fixtureRows = (): Record<string, Row[]> => {
       signInRow(LOGIN.blank, at(1)),
       signInRow(LOGIN.mixed, at(25)), // a device whose clock is ahead
     ],
-    studentactives: [activityRow(S.busy, at(19, 8)), activityRow(S.away, at(5))],
+    studentactives: [activityRow(S.busy, at(19, 8)), activityRow(S.away, at(5)), activityRow(S.resting, at(10, 14))],
     studentprogress: tries,
     studentprogressquestions: answers,
     studentlessonsprogress: [
@@ -549,6 +578,10 @@ export const fixtureRows = (): Record<string, Row[]> => {
       lessonRow(S.mixed, LESSON.l2, LEVEL.m1, at(19, 10), { progress: 50 }),
       lessonRow(S.mixed, LESSON.off, LEVEL.m2, at(19, 10), { completed: true }),
       lessonRow(S.mixed, LESSON.counting, LEVEL.numbers, at(19, 10), { completed: true }),
+      // "Class 10"
+      lessonRow(S.morning, LESSON.l1, LEVEL.m1, at(14), { completed: true }),
+      lessonRow(S.onthemark, LESSON.l1, LEVEL.m1, SINCE, { completed: true }),
+      lessonRow(S.undated, LESSON.l1, LEVEL.m1, at(1), { progress: 10, lastupdated: null }),
     ],
     studentlevelsprogress: [
       { studentlevelprogressid: nextId(), studentid: S.signedin, levelid: LEVEL.m1, gradeid: GRADE.beginner, curid: CURRICULUM.english, completed: true },
@@ -559,6 +592,7 @@ export const fixtureRows = (): Record<string, Row[]> => {
       pointsRow(S.repeat, LESSON.l2, LEVEL.m1, at(5), 50), // below the pass mark 80: not finished before
       pointsRow(S.mixed, LESSON.l1, LEVEL.m1, at(5), 80),
       pointsRow(S.busy, LESSON.l1, LEVEL.m1, at(15), 100), // of the window itself
+      pointsRow(S.morning, LESSON.l1, LEVEL.m1, at(13, 9), 90), // the day the window starts, an hour before it does
     ],
     studentawards: [
       awardRow(S.busy, LEVEL.m1, at(16)),
@@ -566,6 +600,7 @@ export const fixtureRows = (): Record<string, Row[]> => {
       awardRow(S.finished, LEVEL.deleted, at(14)),
       awardRow(S.finished, LEVEL.m2, at(19), true),
       awardRow(S.teacheraccount, LEVEL.m1, at(19)),
+      awardRow(S.onthemark, LEVEL.m1, SINCE),
     ],
     studentcertificates: [
       certificateRow(S.busy, "level", LEVEL.m1, at(17), "Module one as issued"),
@@ -574,6 +609,7 @@ export const fixtureRows = (): Record<string, Row[]> => {
       certificateRow(S.finished, "curriculum", CURRICULUM.english, at(18), "English as issued", at(19)),
       certificateRow(S.finished, "curriculum", CURRICULUM.off, at(3), undefined),
       certificateRow(S.teacheraccount, "level", LEVEL.m1, at(19), "Module one as issued"),
+      certificateRow(S.onthemark, "level", LEVEL.m1, SINCE, "Module one as issued"),
     ],
     contenttranslations: [
       translation("curriculums", CURRICULUM.english, "curriculumname", "English", "ភាសាអង់គ្លេស"),

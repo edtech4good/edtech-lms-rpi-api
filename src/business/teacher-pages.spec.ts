@@ -37,7 +37,7 @@ import { latestTry, stuckOn, TryRow } from "./class-numbers";
  * rows of teacher-pages-fixture.ts. teacher-pages.db.spec.ts runs the same cases on MySQL.
  *
  * The stand-in knows equality (text compared without case, as the database's collation does), lists, `Op.in`,
- * `notIn`, `gte`, `lt`, `and` and `or`, ordering, one grouped MAX and the one include the quiz content reads; any
+ * `notIn`, `gt`, `gte`, `lt`, `and` and `or`, ordering, one grouped MAX and the one include the quiz content reads; any
  * other condition throws. It returns every column of a row, whatever attributes a read names.
  */
 type Row = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -90,6 +90,7 @@ const meets = (value: unknown, condition: unknown): boolean => {
       const wanted = (condition as Record<symbol, unknown>)[op];
       if (op === Op.in) return meets(value, wanted);
       if (op === Op.notIn) return !meets(value, wanted);
+      if (op === Op.gt) return value !== null && value !== undefined && (comparable(value) as number) > (comparable(wanted) as number);
       if (op === Op.gte) return value !== null && value !== undefined && (comparable(value) as number) >= (comparable(wanted) as number);
       if (op === Op.lt) return value !== null && value !== undefined && (comparable(value) as number) < (comparable(wanted) as number);
       throw new Error(`the stand-in does not know the operator ${String(op)}`);
