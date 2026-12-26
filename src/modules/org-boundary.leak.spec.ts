@@ -646,6 +646,8 @@ interface ContentCase {
   /** For a route with no marker of its own: the stub that is handed the container id, or the model whose read must name it. */
   idArg?: string;
   idRead?: string;
+  /** A route that stores something a learner did: staff are refused with a 403 whatever they name. */
+  learnersOnly?: boolean;
 }
 const NOW = new Date().toISOString();
 const RESULT_BODY = { result: [], starttime: NOW, endtime: NOW };
@@ -658,6 +660,7 @@ const runContent = async (c: ContentCase) => {
   const legacy = c.pick(T_L);
   const notEnrolled = c.pick(T_X2);
   const call = (auth: Auth, id: string) => send(c.method, c.path(id), auth, c.body);
+  const refusedAsStaff = (auth: Auth) => Boolean(c.learnersOnly) && ([X_TEACHER, X_ADMIN, Y_TEACHER] as Auth[]).includes(auth);
   const asked = (id: string) =>
     c.ran
       ? stubLog.some((m) => m.ran === c.ran && m.args.includes(id))
@@ -674,7 +677,8 @@ const runContent = async (c: ContentCase) => {
   check("X learner, own content: the route asked for the learner's own id", asked(own));
   if (c.writes) check(`X learner, own submission: the writes ran (${stubCalls.join()})`, stubCalls.some((s) => s.startsWith(c.writes!)));
   r = await call(X_TEACHER, own);
-  check(`X teacher, content of the school's list -> ${r.status} (wanted 200)`, r.status === 200);
+  const teacherWanted = refusedAsStaff(X_TEACHER) ? 403 : 200;
+  check(`X teacher, content of the school's list -> ${r.status} (wanted ${teacherWanted})`, r.status === teacherWanted);
   r = await call(Y_LEARNER, foreign);
   check(`Y learner, own content -> ${r.status} (wanted 200)`, r.status === 200);
   r = await call(X_LEARNER2, notEnrolled);
@@ -701,8 +705,9 @@ const runContent = async (c: ContentCase) => {
     ["Y teacher, X's content", Y_TEACHER, own],
   ] as Array<[string, Auth, string]>) {
     r = await call(auth, id);
-    check(`${name} -> ${r.status} (wanted 404)`, r.status === 404);
-    check(`${name}: the answer is the one for absent content`, text(r.body) === absentBody);
+    const wanted = refusedAsStaff(auth) ? 403 : 404;
+    check(`${name} -> ${r.status} (wanted ${wanted})`, r.status === wanted);
+    if (wanted === 404) check(`${name}: the answer is the one for absent content`, text(r.body) === absentBody);
   }
   check(`foreign content: nothing ran behind the route (${stubCalls.join()})`, stubCalls.length === 0);
   check("foreign content: no table changed", snapshot() === before);
@@ -733,6 +738,7 @@ describe("content routes: another organisation's content is absent, and a refuse
     "GET /Lesson/:lessonid/activities/progress": content("get", (id) => `/Lesson/${id}/activities/progress`, (t) => t.lesson, "ActivityProgressBusiness.getlessonactivitiesprogress"),
     "POST /lesson/learning/:lessonlearningid/progress": content("post", (id) => `/lesson/learning/${id}/progress`, (t) => t.learning, "LessonBusiness.updatelearningprogress", {
       body: { ended: true, time: 1, content_length: 1 },
+      learnersOnly: true,
     }),
     "GET /lesson/:lessonid/learning/progress": content("get", (id) => `/lesson/${id}/learning/progress`, (t) => t.lesson, "LessonBusiness.getalllearningprogress"),
     "GET /lesson/learning/:lessonlearningid/progress": content("get", (id) => `/lesson/learning/${id}/progress`, (t) => t.learning, "LessonBusiness.getlearningprogress"),
@@ -748,21 +754,25 @@ describe("content routes: another organisation's content is absent, and a refuse
     "POST /result/lesson/practice/:lessonpracticeid": content("post", (id) => `/result/lesson/practice/${id}`, (t) => t.practice, undefined, {
       body: RESULT_BODY,
       writes: "ResultBusiness.updatePracticePoints",
+      learnersOnly: true,
       idArg: "LessonBusiness.getlessonpractice",
     }),
     "POST /result/lesson/quiz/:lessonquizid": content("post", (id) => `/result/lesson/quiz/${id}`, (t) => t.quiz, undefined, {
       body: RESULT_BODY,
       writes: "ResultBusiness.updateQuizPoints",
+      learnersOnly: true,
       idArg: "LessonBusiness.getlessonquiz",
     }),
     "POST /result/level/quiz/:levelid": content("post", (id) => `/result/level/quiz/${id}`, (t) => t.level, undefined, {
       body: RESULT_BODY,
       writes: "ResultBusiness.updateLevelQuizPoints",
+      learnersOnly: true,
       idArg: "LessonBusiness.getlevelquiz",
     }),
     "POST /result/baseline/question/:curriculumbaselineid": content("post", (id) => `/result/baseline/question/${id}`, (t) => t.baseline, undefined, {
       body: RESULT_BODY,
       writes: "ResultBusiness.createbaselinequestionprogress",
+      learnersOnly: true,
       idRead: "baselinequestion",
     }),
   } as Record<string, ContentCase>;
