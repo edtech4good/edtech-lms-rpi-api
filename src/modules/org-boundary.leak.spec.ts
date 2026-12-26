@@ -58,6 +58,7 @@ import { ResultController } from "src/modules/result/result.controller";
 import { SchoolController } from "src/modules/school/school.controller";
 import { StudentController } from "src/modules/student/student.controller";
 import { TeacherController } from "src/modules/teachers/teacher.controller";
+import { TeacherModule } from "src/modules/teachers/teacher.module";
 import { JwtAccessStrategy } from "src/services/auth.strategy";
 import { dbinstance } from "src/services/dbservice";
 import { stubCalls, stubLog } from "src/test-support/stub-business";
@@ -588,9 +589,11 @@ beforeAll(async () => {
   initModels(sequelize);
   setuprelationshipforreport(sequelize);
   const moduleRef = await Test.createTestingModule({
+    // the teacher routes come with their module, which says how their answers may be cached
+    imports: [TeacherModule],
     controllers: [
       AccessController, CurriculumController, GradeController, ImportController, LessonController, LessonLearningController, LevelController,
-      QuestionController, ReportController, ResultController, SchoolController, StudentController, TeacherController,
+      QuestionController, ReportController, ResultController, SchoolController, StudentController,
     ],
     providers: [JwtAccessStrategy],
   }).compile();
@@ -1254,6 +1257,155 @@ describe("teacher routes: only the learners of the token's school", () => {
       expect(failures).toEqual([]);
     })());
 
+  // ---- the teacher pages ---------------------------------------------------------------------------------------
+
+  /** Quizzes that exist on X's, X's unlisted and Y's content, and tries at them by X's learner and by Y's learner who holds X's class. */
+  const seedQuizzes = () => {
+    const add = (model: unknown, rows: Row[]) => tables.set(model, [...rowsOf(model), ...rows]);
+    [T_X1, T_X2, T_Y1, T_L].forEach((t, i) => {
+      const questionid = uid("e7", i + 1);
+      add(questions, [{ questionid, templatetypeid: 1, questiontext: `Question ${i + 1}`, questionheading: { headingtext: "Heading" } }]);
+      add(lessonquizquestions, [{ lessonquizquestionid: uid("e8", i + 1), lessonquizid: t.quiz, questionid, lessonquizquestionstatus: true, lessonquizquestionorder: 1 }]);
+      add(levelquizquestions, [{ levelquizquestionid: uid("e9", i + 1), levelid: t.level, questionid, levelquizquestionstatus: true, levelquizquestionorder: 1 }]);
+    });
+    [ST_X1, ST_R].forEach((studentid, i) =>
+      add(studentprogress, [
+        { studentprogressid: uid("ea", i + 1), studentid, studentprogressreferenceid: T_X1.quiz, progresstype: 2, resultpercentage: 90, starttime: new Date("2026-09-01T00:00:00Z") },
+        { studentprogressid: uid("eb", i + 1), studentid, studentprogressreferenceid: T_X1.level, progresstype: 3, resultpercentage: 90, starttime: new Date("2026-09-01T00:00:00Z") },
+      ]),
+    );
+  };
+
+  /** Own ids answer 200; every other id answers the one body of absent content; learners and refused tokens get nothing. */
+  const teacherPage = async (own: Array<[string, Auth, string]>, absent: Array<[string, Auth, string]>, answered: (check: (what: string, ok: unknown) => void, name: string, body: any) => void) => { // eslint-disable-line @typescript-eslint/no-explicit-any
+    const { failures, check } = scenario();
+    seedQuizzes();
+    const before = snapshot();
+    reset();
+    for (const [name, auth, path] of own) {
+      const r = await send("get", path, auth);
+      check(`${name} -> ${r.status} (wanted 200)`, r.status === 200);
+      answered(check, name, r.body?.data);
+    }
+    const missing = await send("get", absent[0][2], absent[0][1]);
+    for (const [name, auth, path] of absent) {
+      const r = await send("get", path, auth);
+      check(`${name} -> ${r.status} (wanted 404)`, r.status === 404);
+      check(`${name}: the answer is the one for absent content`, text(r.body) === text(missing.body));
+    }
+    const others = [ST_Y1, ST_Y2, ST_Y3, ST_R, ST_L1, ST_L2].filter((id) => seen.has(id));
+    check(`learners of other schools were read: ${others.join()}`, others.length === 0);
+    check("a table changed", snapshot() === before);
+    await bothStaffRefused(check, "get", own[0][2]);
+    return failures;
+  };
+  const staffOfX: Array<[string, Auth]> = [["X teacher", X_TEACHER], ["X admin", X_ADMIN]];
+  const learnerids = (data: any) => (data?.learners ?? []).map((l: Row) => l.studentid); // eslint-disable-line @typescript-eslint/no-explicit-any
+
+  it("GET /teacher/classes lists the classes of the token's school, each counting that school's learners only", () =>
+    (async () => {
+      const { failures, check } = scenario();
+      const before = snapshot();
+      for (const [name, auth, wanted] of [
+        ["X teacher", X_TEACHER, [[CLS_X, 2]]],
+        ["X admin", X_ADMIN, [[CLS_X, 2]]],
+        ["Y teacher", Y_TEACHER, [[CLS_Y, 3]]],
+      ] as Array<[string, Auth, Array<[string, number]>]>) {
+        reset();
+        const r = await send("get", "/teacher/classes", auth);
+        check(`${name} -> ${r.status} (wanted 200)`, r.status === 200);
+        const got = (r.body?.data?.classes ?? []).map((c: Row) => [c.standardid, c.learners]);
+        check(`${name} got ${JSON.stringify(got)}`, text(got) === text(wanted));
+        const others = [...(name === "Y teacher" ? [ST_X1, ST_X2, ST_R] : [ST_Y1, ST_Y2, ST_Y3, ST_R]), ST_L1, ST_L2].filter((id) => seen.has(id));
+        check(`${name}: learners of other schools were read: ${others.join()}`, others.length === 0);
+      }
+      check("a table changed", snapshot() === before);
+      await bothStaffRefused(check, "get", "/teacher/classes");
+      expect(failures).toEqual([]);
+    })());
+
+  it("GET /teacher/classes/:standardid/overview answers a class of the token's school; any other class is absent", async () => {
+    const path = (standardid: string) => `/teacher/classes/${standardid}/overview`;
+    const failures = await teacherPage(
+      staffOfX.map(([name, auth]) => [name, auth, path(CLS_X)]),
+      [
+        ["X teacher, a class that is not there", X_TEACHER, path(NOWHERE)],
+        ["X teacher, Y's class", X_TEACHER, path(CLS_Y)],
+        ["X teacher, an unowned school's class", X_TEACHER, path(CLS_L)],
+        ["X admin, Y's class", X_ADMIN, path(CLS_Y)],
+        ["Y teacher, X's class (a learner of Y's holds it, but it is not Y's class)", Y_TEACHER, path(CLS_X)],
+      ],
+      (check, name, data) => check(`${name} got ${JSON.stringify(learnerids(data))}`, text(learnerids(data)) === text([ST_X1, ST_X2])),
+    );
+    expect(failures).toEqual([]);
+  });
+
+  it("GET /teacher/learners/:studentid answers a learner of the token's school; any other learner is absent", async () => {
+    const path = (studentid: string) => `/teacher/learners/${studentid}`;
+    const failures = await teacherPage(
+      staffOfX.flatMap(([name, auth]) => [ST_X1, ST_X2].map((id): [string, Auth, string] => [`${name} ${id}`, auth, path(id)])),
+      [
+        ["X teacher, a learner that is not there", X_TEACHER, path(NOWHERE)],
+        ["X teacher, Y's learner", X_TEACHER, path(ST_Y1)],
+        ["X teacher, Y's learner who holds X's class", X_TEACHER, path(ST_R)],
+        ["X teacher, an unowned school's learner", X_TEACHER, path(ST_L1)],
+        ["X admin, Y's learner", X_ADMIN, path(ST_Y1)],
+        ["Y teacher, X's learner", Y_TEACHER, path(ST_X1)],
+      ],
+      (check, name, data) => check(`${name} got ${data?.learner?.studentid}`, name.endsWith(data?.learner?.studentid)),
+    );
+    expect(failures).toEqual([]);
+  });
+
+  /** The three pages of one class and one piece of content. */
+  const classContent = async (path: (standardid: string, id: string) => string, pick: (t: Tree) => string, answered: (data: any) => boolean) => { // eslint-disable-line @typescript-eslint/no-explicit-any
+    return teacherPage(
+      staffOfX.map(([name, auth]) => [name, auth, path(CLS_X, pick(T_X1))]),
+      [
+        ["X teacher, content that is not there", X_TEACHER, path(CLS_X, NOWHERE)],
+        ["X teacher, Y's content", X_TEACHER, path(CLS_X, pick(T_Y1))],
+        ["X teacher, X's content that the school does not list", X_TEACHER, path(CLS_X, pick(T_X2))],
+        ["X teacher, an unowned school's content", X_TEACHER, path(CLS_X, pick(T_L))],
+        ["X teacher, a class that is not there", X_TEACHER, path(NOWHERE, pick(T_X1))],
+        ["X teacher, Y's class", X_TEACHER, path(CLS_Y, pick(T_X1))],
+        ["X teacher, an unowned school's class", X_TEACHER, path(CLS_L, pick(T_X1))],
+        ["X admin, Y's content", X_ADMIN, path(CLS_X, pick(T_Y1))],
+        ["Y teacher, X's class and content", Y_TEACHER, path(CLS_X, pick(T_X1))],
+        ["Y teacher, X's class and Y's content", Y_TEACHER, path(CLS_X, pick(T_Y1))],
+      ],
+      // only the learners of X's school: the learner of Y who holds the class is in no list and in no result
+      (check, name, data) => check(`${name} got ${text(data)}`, text(learnerids(data)) === text([ST_X1, ST_X2]) && !text(data).includes(ST_R) && answered(data)),
+    );
+  };
+  const resultsOf = (quiz: Row | null | undefined) => (quiz?.results ?? []).map((r: Row) => r.studentid);
+
+  it("GET /teacher/classes/:standardid/modules/:levelid answers a module of the school's curricula for a class of the school", async () => {
+    const failures = await classContent(
+      (standardid, id) => `/teacher/classes/${standardid}/modules/${id}`,
+      (t) => t.level,
+      (data) => text(resultsOf(data.levelquiz)) === text([ST_X1]) && text(resultsOf(data.lessons?.[0]?.quizzes?.[0])) === text([ST_X1]),
+    );
+    expect(failures).toEqual([]);
+  });
+
+  it("GET /teacher/classes/:standardid/lessons/:lessonid answers a lesson of the school's curricula for a class of the school", async () => {
+    const failures = await classContent(
+      (standardid, id) => `/teacher/classes/${standardid}/lessons/${id}`,
+      (t) => t.lesson,
+      (data) => text(resultsOf(data.quizzes?.[0])) === text([ST_X1]) && data.quizzes[0].questions.length === 1,
+    );
+    expect(failures).toEqual([]);
+  });
+
+  it("GET /teacher/classes/:standardid/modules/:levelid/quiz answers the quiz of a module of the school's curricula for a class of the school", async () => {
+    const failures = await classContent(
+      (standardid, id) => `/teacher/classes/${standardid}/modules/${id}/quiz`,
+      (t) => t.level,
+      (data) => text(resultsOf(data.quizzes?.[0])) === text([ST_X1]) && data.quizzes[0].questions.length === 1,
+    );
+    expect(failures).toEqual([]);
+  });
+
   const statsRoute = (suffix: string) => async () => {
     const { failures, check } = scenario();
     const path = (id: string) => `/teacher/stats/student/${id}${suffix}`;
@@ -1434,6 +1586,57 @@ describe("teacher routes: only the learners of the token's school", () => {
       await bothStaffRefused(check, "get", `/teacher/studentinfo?studentid=${ST_X1}`);
       expect(failures).toEqual([]);
     })());
+
+  // ---- HTTP caches: devices are shared, so no answer of these routes is kept ------------------------------------
+
+  /** The GET routes under /teacher, as the application registered them: a new one is here without being listed. */
+  const teacherGets = (): string[] => {
+    const stack = app.getHttpAdapter().getInstance()._router.stack as Array<{ route?: { path: string; methods: Record<string, boolean> } }>;
+    // a middleware for a route is registered as that route too, so a path can come twice
+    return [...new Set(stack.flatMap(({ route }) => (route && route.methods.get && route.path.startsWith("/teacher/") ? [route.path] : [])))];
+  };
+  const withIds = (route: string, ids: (name: string) => string) => route.replace(/:(\w+)/g, (_, name: string) => ids(name));
+  const cacheHeader = async (path: string, auth: Auth = X_TEACHER) => {
+    const r = await send("get", path, auth);
+    return [r.status, r.headers["cache-control"]];
+  };
+
+  it("every GET route under /teacher, and its POST, answers with Cache-Control: no-store", async () => {
+    seedQuizzes();
+    const own: Record<string, string> = { studentid: ST_X1, standardid: CLS_X, levelid: T_X1.level, lessonid: T_X1.lesson };
+    const routes = teacherGets();
+    expect(routes.length).toBeGreaterThanOrEqual(16);
+    const got: unknown[] = [];
+    for (const route of routes) got.push([route, ...(await cacheHeader(withIds(route, (name) => own[name])))]);
+    expect(got).toStrictEqual(routes.map((route) => [route, 200, "no-store"]));
+    const posted = await send("post", "/teacher/studentprogress", X_TEACHER, {});
+    expect([posted.status, posted.headers["cache-control"]]).toStrictEqual([200, "no-store"]);
+  });
+
+  it("every GET route under /teacher with an id in its path says it too when the id names nothing", async () => {
+    const routes = teacherGets().filter((route) => route.includes(":"));
+    expect(routes.length).toBeGreaterThanOrEqual(9);
+    const got: unknown[] = [];
+    for (const route of routes) got.push([route, ...(await cacheHeader(withIds(route, () => NOWHERE)))]);
+    // the statistics routes answer an unknown learner with a 400, the pages with the 404 of what is not there
+    expect(got).toStrictEqual(routes.map((route) => [route, route.startsWith("/teacher/stats/") ? 400 : 404, "no-store"]));
+  });
+
+  it("every GET route under /teacher says it too when the caller is refused: no token, or a learner's", async () => {
+    const routes = teacherGets();
+    expect(routes.length).toBeGreaterThanOrEqual(16);
+    const got: unknown[] = [];
+    for (const route of routes) {
+      const path = withIds(route, () => NOWHERE);
+      const unsigned = await request(app.getHttpServer()).get(path);
+      got.push([route, unsigned.status, unsigned.headers["cache-control"], ...(await cacheHeader(path, X_LEARNER))]);
+    }
+    expect(got).toStrictEqual(routes.map((route) => [route, 401, "no-store", 403, "no-store"]));
+  });
+
+  it("a route that is not under /teacher does not say it", async () => {
+    expect(await cacheHeader("/curriculum")).toStrictEqual([200, undefined]);
+  });
 });
 
 // ---------------------------------------------------------------------------------------------------------

@@ -15,7 +15,7 @@ import {
   loadQuizContent,
   quizzesInScope,
 } from "./certificate-eligibility";
-import type { ContentTranslations } from "./content-translations";
+import type { ContentTranslations, TranslatableTable } from "./content-translations";
 import { schoolIdOf } from "./level-award";
 import { resolveTierLabels } from "./tier-labels";
 
@@ -78,14 +78,14 @@ export interface EnrolledTree {
 const lower = (x: unknown): string => String(x ?? "").toLowerCase();
 
 /** The translations of rows that carry a content row's id and name, read in one query (as the awards overview does). */
-const translationsFor = async (translations: ContentTranslations, table: "curriculums" | "grades" | "levels", pk: string, field: string, rows: Array<{ id: string; name: string }>): Promise<Translated[]> => {
+export const translationsFor = async (translations: ContentTranslations, table: TranslatableTable, pk: string, field: string, rows: Array<{ id: string; name: string | null }>): Promise<Translated[]> => {
   const stand: Array<Record<string, unknown>> = rows.map((r) => ({ [pk]: r.id, [field]: r.name }));
   await translations.decorate(table, stand);
   return stand.map((s) => (s.translations as Translated | undefined) ?? {});
 };
 
 /** A certificate row's snapshot as an object (the driver may hand JSON back as text); `{}` when it is neither. */
-const snapshotOf = (row: { snapshot?: unknown }): Record<string, unknown> => {
+export const snapshotOf = (row: { snapshot?: unknown }): Record<string, unknown> => {
   let stored: unknown = row.snapshot;
   if (typeof stored === "string") {
     try {

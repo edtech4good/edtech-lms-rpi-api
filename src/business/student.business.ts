@@ -1,4 +1,4 @@
-import { meanBy, omit } from "lodash";
+import { meanBy, pick } from "lodash";
 import { Op, QueryTypes, WhereOptions } from "sequelize";
 import { Transaction } from "sequelize/types";
 import { Token } from "src/models/token.model";
@@ -196,60 +196,43 @@ export async function loadProgressContent(curricula: Array<{ curriculumid: strin
   return { activeGrades, activeLevels, activeLessons };
 }
 
-/**
- * The core of the progress summary for ONE learner and the curricula they are enrolled in (the caller resolves
- * those: the learner's own token for the app, the learner's school's organisation for a report). Both the app's
- * `GET student/progress/summary` and the admin learner-progress report call this, so the numbers cannot disagree.
- * See `getprogresssummary` below for the counting rules (a level is completed by the stored 80% flag or an earned award). A caller that counts many learners with the same
- * enrolment may pass the `content` it loaded once (`loadProgressContent`); without it the content is read here.
- */
-export async function summariseLearnerProgress(
-  studentid: string | undefined,
-  curricula: Array<{ curriculumid: string; curriculumname: string }>,
-  content?: ProgressContent,
-): Promise<StudentProgressSummary> {
-  const emptyTotals = { lessonsCompleted: 0, lessonsTotal: 0, levelsCompleted: 0, levelsTotal: 0 };
-  if (curricula.length === 0) {
-    return { curricula: [], totals: emptyTotals };
-  }
+/** One learner's own progress rows, as they are counted: their lesson rows, level flag rows and level awards. */
+export interface LearnerProgressRows {
+  lessonProgress: Array<{ lessonid: string; completed?: boolean | null; progress?: number | null }>;
+  levelFlags: Array<{ levelid: string; completed?: boolean | null }>;
+  awards: Array<{ levelid: string }>;
+}
 
-  const { activeGrades, activeLevels, activeLessons } = content ?? (await loadProgressContent(curricula));
-  const lessonids = activeLessons.map((lesson) => lesson.lessonid);
-
-  const studentLessonProgresses = lessonids.length
-    ? await studentlessonsprogress.findAll({
-        where: { studentid, lessonid: lessonids },
-        attributes: ["lessonid", "completed", "progress"],
-      })
-    : [];
-
+/** A lesson counts as done when its progress row is completed or its progress has reached 100. */
+export const doneLessonIdsOf = (lessonProgress: LearnerProgressRows["lessonProgress"]): Set<string> => {
   const doneLessonIds = new Set<string>();
-  for (const p of studentLessonProgresses) {
+  for (const p of lessonProgress) {
     if (p.completed === true || (p.progress ?? 0) >= 100) {
       doneLessonIds.add(p.lessonid);
     }
   }
+  return doneLessonIds;
+};
 
-  // The stored 80% flag, one query for every counted level (a level with active lessons).
-  const countedLevelIds = [...new Set(activeLessons.map((lesson) => lesson.levelid))];
-  const levelFlagRows = countedLevelIds.length
-    ? await studentlevelsprogress.findAll({
-        where: { studentid, levelid: countedLevelIds },
-        attributes: ["levelid", "completed"],
-      })
-    : [];
+/**
+ * The counting of the progress summary, with no database: ONE learner's curricula, the content they are counted
+ * against (`loadProgressContent`, which may hold more curricula than the learner's) and the learner's own rows.
+ * `summariseLearnerProgress` calls it after its reads; the teacher pages call it for every learner of a class with
+ * rows read once for the whole class.
+ */
+export function countLearnerProgress(
+  curricula: Array<{ curriculumid: string; curriculumname: string }>,
+  content: ProgressContent,
+  rows: LearnerProgressRows,
+): StudentProgressSummary {
+  const emptyTotals = { lessonsCompleted: 0, lessonsTotal: 0, levelsCompleted: 0, levelsTotal: 0 };
+  const { activeGrades, activeLevels, activeLessons } = content;
+  const doneLessonIds = doneLessonIdsOf(rows.lessonProgress);
   const completedLevelIds = new Set<string>();
-  for (const row of levelFlagRows) {
+  for (const row of rows.levelFlags) {
     if (row.completed === true) completedLevelIds.add(row.levelid);
   }
-  // An earned award keeps the level completed even when the flag has since dropped back.
-  const awardRows = countedLevelIds.length
-    ? await studentawards.findAll({
-        where: { studentid, levelid: countedLevelIds },
-        attributes: ["levelid"],
-      })
-    : [];
-  for (const row of awardRows) completedLevelIds.add(row.levelid);
+  for (const row of rows.awards) completedLevelIds.add(row.levelid);
 
   const lessonIdsByLevel = new Map<string, string[]>();
   for (const lesson of activeLessons) {
@@ -372,6 +355,73 @@ export async function summariseLearnerProgress(
   return { curricula: curriculaOut, totals };
 }
 
+/**
+ * The core of the progress summary for ONE learner and the curricula they are enrolled in (the caller resolves
+ * those: the learner's own token for the app, the learner's school's organisation for a report). Both the app's
+ * `GET student/progress/summary` and the admin learner-progress report call this, so the numbers cannot disagree.
+ * See `getprogresssummary` below for the counting rules (a level is completed by the stored 80% flag or an earned award). A caller that counts many learners with the same
+ * enrolment may pass the `content` it loaded once (`loadProgressContent`); without it the content is read here.
+ */
+export async function summariseLearnerProgress(
+  studentid: string | undefined,
+  curricula: Array<{ curriculumid: string; curriculumname: string }>,
+  content?: ProgressContent,
+): Promise<StudentProgressSummary> {
+  const emptyTotals = { lessonsCompleted: 0, lessonsTotal: 0, levelsCompleted: 0, levelsTotal: 0 };
+  if (curricula.length === 0) {
+    return { curricula: [], totals: emptyTotals };
+  }
+
+  const { activeGrades, activeLevels, activeLessons } = content ?? (await loadProgressContent(curricula));
+  const lessonids = activeLessons.map((lesson) => lesson.lessonid);
+
+  const studentLessonProgresses = lessonids.length
+    ? await studentlessonsprogress.findAll({
+        where: { studentid, lessonid: lessonids },
+        attributes: ["lessonid", "completed", "progress"],
+      })
+    : [];
+
+  // The stored 80% flag, one query for every counted level (a level with active lessons).
+  const countedLevelIds = [...new Set(activeLessons.map((lesson) => lesson.levelid))];
+  const levelFlagRows = countedLevelIds.length
+    ? await studentlevelsprogress.findAll({
+        where: { studentid, levelid: countedLevelIds },
+        attributes: ["levelid", "completed"],
+      })
+    : [];
+  // An earned award keeps the level completed even when the flag has since dropped back.
+  const awardRows = countedLevelIds.length
+    ? await studentawards.findAll({
+        where: { studentid, levelid: countedLevelIds },
+        attributes: ["levelid"],
+      })
+    : [];
+
+  return countLearnerProgress(curricula, { activeGrades, activeLevels, activeLessons }, {
+    lessonProgress: studentLessonProgresses,
+    levelFlags: levelFlagRows,
+    awards: awardRows,
+  });
+}
+
+/** The fields of a learner's statistics that a teacher page shows. */
+const TEACHER_STATS_FIELDS = [
+  "studentid",
+  "studentfirstname",
+  "standard",
+  "lastlogin",
+  "currentlessonname",
+  "currentlessonorder",
+  "currentlessonid",
+  "currentlevelid",
+  "currentlevelname",
+  "currentlevelorder",
+  "currentgradename",
+  "currentgradeorder",
+  "currentgradeid",
+];
+
 export class StudentBusiness {
   getstudentbyid = (studentid: string) => {
     return students.findOne({ where: { studentid } });
@@ -385,10 +435,13 @@ export class StudentBusiness {
     if (typeof studentid !== "string" || studentid.length === 0) return false;
     return (await students.count({ where: { studentid, ...studentsOfSchool(school) } })) > 0;
   };
-  getstudentbyschool = (school: SchoolScope) => {
-    return students.findAll({
+  /** The school's learners for the teacher routes, with the fields a teacher page shows. */
+  getstudentbyschool = async (school: SchoolScope) => {
+    const rows = await students.findAll({
       where: studentsOfSchool(school),
+      attributes: ["studentid", "studentfirstname", "standard"],
     });
+    return rows.map(({ studentid, studentfirstname, standard }) => ({ studentid, studentfirstname, standard }));
   };
   getstudentbyschooluserid = (schooluserid: string) => {
     return students.findOne({ where: { schooluserid } });
@@ -485,7 +538,9 @@ export class StudentBusiness {
   getstudentstats = async (studentid: string) => {
     const rows = await dbinstance.getdbinstance().query(
       `SELECT 
-      ss.*,
+      ss.studentid,
+      ss.studentfirstname,
+      ss.standard,
       studentprogress.starttime AS lastlogin,
       lessons.lessonname AS currentlessonname,
       lessons.lessonorder AS currentlessonorder,
@@ -525,10 +580,8 @@ WHERE
     ss.studentid = ? LIMIT 1`,
       { type: QueryTypes.SELECT, raw: true, replacements: [studentid] }
     );
-    // `ss.*` selects every column of students, and a model's default scope does
-    // not apply to raw SQL: leave out the school id, which is not part of this
-    // payload yet (see models/data-models/ownership-scope.ts).
-    return rows.map((row) => omit(row, "schoolid"));
+    // raw SQL has no default scope to hold a column back: the answer names its fields
+    return rows.map((row) => pick(row as Record<string, unknown>, TEACHER_STATS_FIELDS));
   };
 
   getstudentquizstats = (studentid: string) =>

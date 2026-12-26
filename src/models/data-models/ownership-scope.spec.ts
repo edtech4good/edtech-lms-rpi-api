@@ -14,8 +14,8 @@ import { subjects } from "./subjects";
  * models' rows must be byte for byte what it was; if a route needs the columns
  * later, that is a later step's decision, made on purpose.
  *
- * The guarantee is each model's `defaultScope`, plus one raw query that selects
- * `students.*`. This proves the SQL Sequelize actually generates (no database:
+ * The guarantee is each model's `defaultScope`, plus the columns named by the one
+ * raw query over `students`. This proves the SQL Sequelize actually generates (no database:
  * `sequelize.query` is intercepted before it would touch a socket, as in
  * studentprogressquestions.scope.spec.ts), including through includes and the
  * real business classes the exports use, and the raw query's output.
@@ -138,33 +138,63 @@ describe("ownership columns stay out of everything that leaves the API (step 5a)
     expect(sql).toMatch(/`students`\.`schoolid` = '5c000000-0000-4000-8000-0000000000a1'/);
   });
 
-  describe("the one raw query that selects students.* (teacher student stats)", () => {
+  describe("the teacher routes return the fields a teacher page shows", () => {
     afterEach(() => jest.restoreAllMocks());
 
-    it("drops schoolid from the row and keeps everything else exactly as it was", async () => {
-      const row = {
-        studentid: "s1",
-        studentfirstname: "A",
-        schoolname: "Demo",
-        schoolid: "5c000000-0000-4000-8000-0000000000a1",
-        lastlogin: "2026-01-01",
-        currentlessonname: "L1",
-        currentgradeid: "g1",
-      };
-      jest.spyOn(dbinstance.getdbinstance(), "query").mockResolvedValue([row] as never);
-      const rows = (await new StudentBusiness().getstudentstats("s1")) as Array<Record<string, unknown>>;
-      expect(rows).toEqual([
-        {
-          studentid: "s1",
-          studentfirstname: "A",
-          schoolname: "Demo",
-          lastlogin: "2026-01-01",
-          currentlessonname: "L1",
-          currentgradeid: "g1",
-        },
-      ]);
-      expect(rows[0]).not.toHaveProperty("schoolid");
-      expect(JSON.stringify(rows)).not.toContain("5c000000");
+    /** A learner record that holds much more than a page shows. */
+    const record = {
+      studentid: "s1",
+      studentfirstname: "សុខា",
+      standard: "c1",
+      studentlastname: "Lastname",
+      familyname: "Familyname",
+      mothername: "Mothername",
+      fathername: "Fathername",
+      contact: "012 000 000",
+      dateofbirth: "2015-01-01",
+      genderid: 1,
+      city: "City",
+      profileimage: "photo.png",
+      wg_seeing: 1,
+      schooluserid: "u1",
+      schoolname: "Demo",
+      schoolid: "5c000000-0000-4000-8000-0000000000a1",
+    };
+    const current = {
+      lastlogin: "2026-01-01",
+      currentlessonname: "L1",
+      currentlessonorder: 1,
+      currentlessonid: "ls1",
+      currentlevelid: "lv1",
+      currentlevelname: "M1",
+      currentlevelorder: 2,
+      currentgradename: "G1",
+      currentgradeorder: 3,
+      currentgradeid: "g1",
+    };
+
+    it("answers a learner's statistics with three fields of the record and the nine of their current lesson", async () => {
+      jest.spyOn(dbinstance.getdbinstance(), "query").mockResolvedValue([{ ...record, ...current }] as never);
+      const rows = await new StudentBusiness().getstudentstats("s1");
+      expect(rows).toStrictEqual([{ studentid: "s1", studentfirstname: "សុខា", standard: "c1", ...current }]);
+    });
+
+    it("asks the database for those columns of the learner only", async () => {
+      const query = jest.spyOn(dbinstance.getdbinstance(), "query").mockResolvedValue([] as never);
+      await new StudentBusiness().getstudentstats("s1");
+      const sql = String(query.mock.calls[0][0]);
+      expect(sql.match(/\bss\.[\w*]+/g)).toStrictEqual(["ss.studentid", "ss.studentfirstname", "ss.standard", "ss.studentid", "ss.studentid"]);
+    });
+
+    it("lists the school's learners with their id, first name and class", async () => {
+      jest.spyOn(students, "findAll").mockResolvedValue([record] as never);
+      const rows = await new StudentBusiness().getstudentbyschool({ schoolid: record.schoolid });
+      expect(rows).toStrictEqual([{ studentid: "s1", studentfirstname: "សុខា", standard: "c1" }]);
+    });
+
+    it("selects those three columns for that list", async () => {
+      const sql = await sqlThrown(() => new StudentBusiness().getstudentbyschool({ schoolid: "5c000000-0000-4000-8000-0000000000a1" }));
+      expect(selectList(sql)).toBe("SELECT `studentid`, `studentfirstname`, `standard`");
     });
 
     it("returns an empty list unchanged", async () => {

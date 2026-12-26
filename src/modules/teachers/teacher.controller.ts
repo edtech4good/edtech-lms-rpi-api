@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Headers,
   HttpCode,
   HttpStatus,
   Param,
@@ -13,12 +14,16 @@ import {
 import { OrgPolicy } from "src/decorators/orgPolicy.decorator";
 import { ApiBearerAuth, ApiBody, ApiParam, ApiQuery, ApiResponse, ApiTags } from "@nestjs/swagger";
 import "multer";
+import { ContentTranslations, withContentLanguage } from "src/business/content-translations";
 import { NO_SCHOOL_NAME, schoolScopeFromToken } from "src/business/school-identity";
 import { StandardBusiness } from "src/business/standard.business";
 import { StudentBusiness } from "src/business/student.business";
 import { TeacherBusiness } from "src/business/teacher.business";
+import { TeacherPagesBusiness } from "src/business/teacher-pages.business";
+import { CONTENT_TRANSLATIONS_HEADER } from "src/constants/content-translations";
 import { User } from "src/decorators/user.decorator";
 import { AccessGuard } from "src/guards/access.guard";
+import { ContentAccessGuard } from "src/guards/content-access.guard";
 import {
   BusinessValidationInterceptor,
   SchemaValidationInterceptor,
@@ -303,5 +308,132 @@ export class TeacherController {
         data: data,
         error: false,
     };
+  }
+
+  @Get("classes")
+  @OrgPolicy("teacher", { enforcedBy: "src/modules/org-boundary.leak.spec.ts" })
+  @ApiResponse({
+    status: 200,
+    description: "The school's classes, each with its number of learners",
+  })
+  @HttpCode(HttpStatus.OK)
+  async getclasses(
+    @User() user: Token,
+    @Headers(CONTENT_TRANSLATIONS_HEADER.toLowerCase()) translationsheader?: string,
+  ): Promise<any> {
+    const translations = ContentTranslations.from(translationsheader, user);
+    return withContentLanguage(translations, {
+      data: await new TeacherPagesBusiness().getclasses(user),
+      error: false,
+    });
+  }
+
+  @Get("classes/:standardid/overview")
+  @OrgPolicy("teacher", { enforcedBy: "src/modules/org-boundary.leak.spec.ts" })
+  @ApiResponse({
+    status: 200,
+    description: "How one class is doing",
+  })
+  @ApiParam({ name: "standardid", type: "string", required: true })
+  @HttpCode(HttpStatus.OK)
+  async getclassoverview(
+    @Param("standardid") standardid: string,
+    @User() user: Token,
+    @Headers(CONTENT_TRANSLATIONS_HEADER.toLowerCase()) translationsheader?: string,
+  ): Promise<any> {
+    const translations = ContentTranslations.from(translationsheader, user);
+    return withContentLanguage(translations, {
+      data: await new TeacherPagesBusiness().getclassoverview(user, standardid, translations),
+      error: false,
+    });
+  }
+
+  @Get("learners/:studentid")
+  @OrgPolicy("teacher", { enforcedBy: "src/modules/org-boundary.leak.spec.ts" })
+  @ApiResponse({
+    status: 200,
+    description: "One learner's progress",
+  })
+  @ApiParam({ name: "studentid", type: "string", required: true })
+  @HttpCode(HttpStatus.OK)
+  async getlearner(
+    @Param("studentid") studentid: string,
+    @User() user: Token,
+    @Headers(CONTENT_TRANSLATIONS_HEADER.toLowerCase()) translationsheader?: string,
+  ): Promise<any> {
+    const translations = ContentTranslations.from(translationsheader, user);
+    return withContentLanguage(translations, {
+      data: await new TeacherPagesBusiness().getlearner(user, studentid, translations),
+      error: false,
+    });
+  }
+
+  @Get("classes/:standardid/modules/:levelid")
+  @OrgPolicy("teacher", { enforcedBy: "src/modules/org-boundary.leak.spec.ts" })
+  @ApiResponse({
+    status: 200,
+    description: "One module's quizzes for one class",
+  })
+  @UseGuards(ContentAccessGuard("level", "levelid"))
+  @ApiParam({ name: "standardid", type: "string", required: true })
+  @ApiParam({ name: "levelid", type: "string", required: true })
+  @HttpCode(HttpStatus.OK)
+  async getclassmodule(
+    @Param("standardid") standardid: string,
+    @Param("levelid") levelid: string,
+    @User() user: Token,
+    @Headers(CONTENT_TRANSLATIONS_HEADER.toLowerCase()) translationsheader?: string,
+  ): Promise<any> {
+    const translations = ContentTranslations.from(translationsheader, user);
+    return withContentLanguage(translations, {
+      data: await new TeacherPagesBusiness().getclassmodule(user, standardid, levelid, translations),
+      error: false,
+    });
+  }
+
+  @Get("classes/:standardid/lessons/:lessonid")
+  @OrgPolicy("teacher", { enforcedBy: "src/modules/org-boundary.leak.spec.ts" })
+  @ApiResponse({
+    status: 200,
+    description: "One lesson's quizzes and their questions for one class",
+  })
+  @UseGuards(ContentAccessGuard("lesson", "lessonid"))
+  @ApiParam({ name: "standardid", type: "string", required: true })
+  @ApiParam({ name: "lessonid", type: "string", required: true })
+  @HttpCode(HttpStatus.OK)
+  async getclasslesson(
+    @Param("standardid") standardid: string,
+    @Param("lessonid") lessonid: string,
+    @User() user: Token,
+    @Headers(CONTENT_TRANSLATIONS_HEADER.toLowerCase()) translationsheader?: string,
+  ): Promise<any> {
+    const translations = ContentTranslations.from(translationsheader, user);
+    return withContentLanguage(translations, {
+      data: await new TeacherPagesBusiness().getclasslesson(user, standardid, lessonid, translations),
+      error: false,
+    });
+  }
+
+  @Get("classes/:standardid/modules/:levelid/quiz")
+  @OrgPolicy("teacher", { enforcedBy: "src/modules/org-boundary.leak.spec.ts" })
+  @ApiResponse({
+    status: 200,
+    description: "One module quiz and its questions for one class",
+  })
+  @UseGuards(ContentAccessGuard("level", "levelid"))
+  @ApiParam({ name: "standardid", type: "string", required: true })
+  @ApiParam({ name: "levelid", type: "string", required: true })
+  @HttpCode(HttpStatus.OK)
+  async getclassmodulequiz(
+    @Param("standardid") standardid: string,
+    @Param("levelid") levelid: string,
+    @User() user: Token,
+    @Headers(CONTENT_TRANSLATIONS_HEADER.toLowerCase()) translationsheader?: string,
+  ): Promise<any> {
+    const translations = ContentTranslations.from(translationsheader, user);
+    return withContentLanguage(translations, {
+      data: await new TeacherPagesBusiness().getclassmodulequiz(user, standardid, levelid, translations),
+      error: false,
+    });
   }
 }
